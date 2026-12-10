@@ -1,4 +1,4 @@
-package bytes
+package plan
 
 import (
 	"errors"
@@ -8,10 +8,11 @@ import (
 	"strings"
 )
 
-// condSpec 描述一条已经解析好的条件表达式（D6/D11：只解析一次并缓存）。
+// Cond 描述一条已经解析并绑定到结构体字段的条件表达式（D6/D11：只解析一次并缓存）。
 //
 // 条件表达式只能引用同一个结构体内的字段，不做向外查找。
-type condSpec struct {
+// Cond 是计划的一部分：不可变、可并发使用；求值时才传入具体的结构体值。
+type Cond struct {
 	raw  string // 原始表达式，用于错误信息
 	name string // 引用的字段名
 	path []int  // 字段在结构体中的索引路径
@@ -19,8 +20,11 @@ type condSpec struct {
 	lit  string // 比较右侧的字面量
 }
 
-// countSpec 描述一条已经解析好的计数表达式。
-type countSpec struct {
+// Raw 返回原始表达式。
+func (c *Cond) Raw() string { return c.raw }
+
+// Count 描述一条已经解析并绑定到结构体字段的计数表达式。
+type Count struct {
 	raw   string
 	name  string
 	path  []int
@@ -35,8 +39,19 @@ const (
 	countKindExpr
 )
 
-// parseCondSpec 解析条件表达式，并把字段引用绑定到当前结构体上。
-func parseCondSpec(t reflect.Type, expr string) (*condSpec, error) {
+// Raw 返回原始表达式。
+func (c *Count) Raw() string { return c.raw }
+
+// Literal 报告计数表达式是否是一个整数字面量，并返回它的值。
+func (c *Count) Literal() (int, bool) {
+	if c.kind == countKindLiteral {
+		return c.value, true
+	}
+	return 0, false
+}
+
+// ParseCond 解析条件表达式，并把字段引用绑定到结构体 t 上。
+func ParseCond(t reflect.Type, expr string) (*Cond, error) {
 	expr = strings.TrimSpace(expr)
 	if expr == "" {
 		return nil, errors.New("empty condition expression")
@@ -51,7 +66,7 @@ func parseCondSpec(t reflect.Type, expr string) (*condSpec, error) {
 		if sf.Type.Kind() != reflect.Bool {
 			return nil, fmt.Errorf("condition %q references field %q of type %s, want a bool field", expr, expr, sf.Type)
 		}
-		return &condSpec{raw: expr, name: expr, path: path}, nil
+		return &Cond{raw: expr, name: expr, path: path}, nil
 	}
 
 	for _, op := range []string{"==", "!=", ">=", "<=", ">", "<"} {
@@ -71,7 +86,7 @@ func parseCondSpec(t reflect.Type, expr string) (*condSpec, error) {
 		if err := validateCondLiteral(sf.Type, right); err != nil {
 			return nil, fmt.Errorf("condition %q: %w", expr, err)
 		}
-		return &condSpec{raw: expr, name: left, path: path, op: op, lit: right}, nil
+		return &Cond{raw: expr, name: left, path: path, op: op, lit: right}, nil
 	}
 
 	return nil, fmt.Errorf("invalid condition %q", expr)
@@ -96,8 +111,8 @@ func validateCondLiteral(t reflect.Type, lit string) error {
 	return nil
 }
 
-// parseCountSpec 解析计数表达式，并把字段引用绑定到当前结构体上。
-func parseCountSpec(t reflect.Type, expr string) (*countSpec, error) {
+// ParseCount 解析计数表达式，并把字段引用绑定到结构体 t 上。
+func ParseCount(t reflect.Type, expr string) (*Count, error) {
 	expr = strings.TrimSpace(expr)
 	if expr == "" {
 		return nil, errors.New("empty count expression")
@@ -107,7 +122,7 @@ func parseCountSpec(t reflect.Type, expr string) (*countSpec, error) {
 		if n < 0 {
 			return nil, fmt.Errorf("count expression %q must not be negative", expr)
 		}
-		return &countSpec{raw: expr, kind: countKindLiteral, value: n}, nil
+		return &Count{raw: expr, kind: countKindLiteral, value: n}, nil
 	}
 
 	if isIdentifier(expr) {
@@ -116,7 +131,7 @@ func parseCountSpec(t reflect.Type, expr string) (*countSpec, error) {
 		if err != nil {
 			return nil, countFieldError(expr, expr, err)
 		}
-		return &countSpec{raw: expr, name: expr, path: path, kind: countKindField}, nil
+		return &Count{raw: expr, name: expr, path: path, kind: countKindField}, nil
 	}
 
 	name, op, value, ok := splitCountExpr(expr)
@@ -128,9 +143,9 @@ func parseCountSpec(t reflect.Type, expr string) (*countSpec, error) {
 		return nil, countFieldError(expr, name, err)
 	}
 	if op == "" {
-		return &countSpec{raw: expr, name: name, path: path, kind: countKindField}, nil
+		return &Count{raw: expr, name: name, path: path, kind: countKindField}, nil
 	}
-	return &countSpec{raw: expr, name: name, path: path, kind: countKindExpr, op: op, value: value}, nil
+	return &Count{raw: expr, name: name, path: path, kind: countKindExpr, op: op, value: value}, nil
 }
 
 // splitCountExpr 拆解 "Field + 1" 形式的表达式。
@@ -220,8 +235,8 @@ func fieldByIndex(v reflect.Value, path []int) (reflect.Value, error) {
 	return v, nil
 }
 
-// eval 计算条件表达式。
-func (c *condSpec) eval(v reflect.Value) (bool, error) {
+// Eval 计算条件表达式。
+func (c *Cond) Eval(v reflect.Value) (bool, error) {
 	fv, err := fieldByIndex(v, c.path)
 	if err != nil {
 		return false, fmt.Errorf("condition %q: %w", c.raw, err)
@@ -270,8 +285,8 @@ func (c *condSpec) eval(v reflect.Value) (bool, error) {
 	return false, fmt.Errorf("condition %q: operator %q is not valid for %s", c.raw, c.op, fv.Kind())
 }
 
-// eval 计算计数表达式。
-func (c *countSpec) eval(v reflect.Value) (int, error) {
+// Eval 计算计数表达式。
+func (c *Count) Eval(v reflect.Value) (int, error) {
 	switch c.kind {
 	case countKindLiteral:
 		return c.value, nil

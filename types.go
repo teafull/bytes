@@ -13,10 +13,10 @@ const (
 	NativeEndian                  // 本机字节序
 )
 
-// binary 返回对应的 encoding/binary 字节序。
+// binaryOrder 返回 ByteOrder 对应的 encoding/binary 字节序。
 //
 // NativeEndian 按运行时判断（D9），不再固定为小端。
-func (bo ByteOrder) binary() binary.ByteOrder {
+func binaryOrder(bo ByteOrder) binary.ByteOrder {
 	switch bo {
 	case BigEndian:
 		return binary.BigEndian
@@ -86,7 +86,7 @@ type BinaryReader struct {
 func NewBinaryReader(br *BitStreamReader, bo ByteOrder) *BinaryReader {
 	return &BinaryReader{
 		br: br,
-		bo: bo.binary(),
+		bo: binaryOrder(bo),
 	}
 }
 
@@ -170,7 +170,7 @@ type BinaryWriter struct {
 func NewBinaryWriter(bw *BitStreamWriter, bo ByteOrder) *BinaryWriter {
 	return &BinaryWriter{
 		bw: bw,
-		bo: bo.binary(),
+		bo: binaryOrder(bo),
 	}
 }
 
