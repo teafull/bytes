@@ -302,11 +302,8 @@ func unmarshalSlice(v reflect.Value, f *fieldInfo, ctx *unmarshalCtx) error {
 	if size := staticElemSize(elemType); size > 0 {
 		avail := ctx.br.Remaining()
 		if need := length * size; need > avail {
-			return errors.Join(
-				fmt.Errorf("%w: %d elements of %d bytes need %d bytes, but only %d bytes are left",
-					ErrCountMismatch, length, size, need, avail),
-				io.ErrUnexpectedEOF,
-			)
+			return fmt.Errorf("%w: %d elements of %d bytes need %d bytes, but only %d bytes are left: %w",
+				ErrCountMismatch, length, size, need, avail, io.ErrUnexpectedEOF)
 		}
 	}
 
