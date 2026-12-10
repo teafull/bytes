@@ -1206,10 +1206,36 @@ func TestD5_FixedLengthStringMustMatchExactly(t *testing.T) {
 		Name string `deku:"bytes=4"`
 	}
 
-	// 过短：必须报错，不补零
-	_, err := Marshal(P8{Name: "test"})
+	// 不足：零填充到声明长度（定长文本的安全行为），且往返一致
+	data, err := Marshal(P8{Name: "test"})
+	if err != nil {
+		t.Fatalf("Marshal failed: %v", err)
+	}
+	want := []byte{'t', 'e', 's', 't', 0, 0, 0, 0}
+	if !bytes.Equal(data, want) {
+		t.Fatalf("Marshal = %x, want %x (zero padded to bytes=8)", data, want)
+	}
+	var got8 P8
+	if _, err := Unmarshal(data, &got8); err != nil {
+		t.Fatalf("Unmarshal failed: %v", err)
+	}
+	if got8.Name != "test" {
+		t.Errorf("Name = %q, want %q", got8.Name, "test")
+	}
+
+	// 不足：零填充（另一个长度）
+	data, err = Marshal(P8{Name: "abcd"})
+	if err != nil {
+		t.Fatalf("Marshal failed: %v", err)
+	}
+	if !bytes.Equal(data, []byte{'a', 'b', 'c', 'd', 0, 0, 0, 0}) {
+		t.Fatalf("Marshal = %x, want 6162636400000000", data)
+	}
+
+	// 超出：必须报错，不截断
+	_, err = Marshal(P4{Name: "toolong"})
 	if err == nil {
-		t.Fatalf("Marshal padded \"test\" to bytes=8, want error")
+		t.Fatalf("Marshal truncated \"toolong\" to bytes=4, want error")
 	}
 	var fe *FieldError
 	if !errors.As(err, &fe) {
@@ -1219,20 +1245,8 @@ func TestD5_FixedLengthStringMustMatchExactly(t *testing.T) {
 		t.Errorf("FieldError.Path = %q, want %q", fe.Path, "Name")
 	}
 
-	// 过长：必须报错，不截断
-	_, err = Marshal(P4{Name: "toolong"})
-	if err == nil {
-		t.Fatalf("Marshal truncated \"toolong\" to bytes=4, want error")
-	}
-	if !errors.As(err, &fe) {
-		t.Fatalf("error %v is not a *FieldError", err)
-	}
-	if fe.Path != "Name" {
-		t.Errorf("FieldError.Path = %q, want %q", fe.Path, "Name")
-	}
-
 	// 长度恰好：正常且往返一致
-	data, err := Marshal(P4{Name: "abcd"})
+	data, err = Marshal(P4{Name: "abcd"})
 	if err != nil {
 		t.Fatalf("Marshal failed: %v", err)
 	}
@@ -1245,6 +1259,40 @@ func TestD5_FixedLengthStringMustMatchExactly(t *testing.T) {
 	}
 	if got.Name != "abcd" {
 		t.Errorf("Name = %q, want %q", got.Name, "abcd")
+	}
+}
+
+// TestD5_ByteSliceIsNeverZeroPadded 防止把字符串的零填充语义误用到字节侧。
+//
+// []byte / [N]byte 仍然严格等长：既不补零也不截断（D5）。
+func TestD5_ByteSliceIsNeverZeroPadded(t *testing.T) {
+	type P struct {
+		Data []byte `deku:"bytes=4"`
+	}
+
+	// 过短：必须报错，不能补零
+	_, err := Marshal(P{Data: []byte{1, 2}})
+	if err == nil {
+		t.Fatalf("Marshal zero padded 2 bytes to bytes=4, want error")
+	}
+	var fe *FieldError
+	if !errors.As(err, &fe) {
+		t.Fatalf("error %v is not a *FieldError", err)
+	}
+	if fe.Path != "Data" {
+		t.Errorf("FieldError.Path = %q, want %q", fe.Path, "Data")
+	}
+
+	// 过长：必须报错，不能截断
+	_, err = Marshal(P{Data: []byte{1, 2, 3, 4, 5, 6}})
+	if err == nil {
+		t.Fatalf("Marshal truncated 6 bytes to bytes=4, want error")
+	}
+
+	// 解码端不足同样报错
+	var p P
+	if _, err := Unmarshal([]byte{1, 2}, &p); err == nil {
+		t.Fatalf("Unmarshal accepted 2 bytes for a bytes=4 field, want error")
 	}
 }
 
@@ -1302,5 +1350,118 @@ func TestD2_CountShortageAlsoReportsUnexpectedEOF(t *testing.T) {
 	}
 	if len(p.Values) != 0 {
 		t.Errorf("Values has %d elements, want 0", len(p.Values))
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 指针字段的错误信息：要说人话，并区分两类错误
+// ---------------------------------------------------------------------------
+
+func TestPointerFieldIsRejectedWithClearMessage(t *testing.T) {
+	type P struct {
+		Type uint8
+		Ptr  *uint8
+	}
+
+	// 编码端
+	_, err := Marshal(P{})
+	if err == nil {
+		t.Fatalf("Marshal accepted a pointer field, want error")
+	}
+	if !strings.Contains(err.Error(), "指针字段") {
+		t.Errorf("error %v does not mention 指针字段", err)
+	}
+	if !strings.Contains(err.Error(), "v1.1") {
+		t.Errorf("error %v does not mention the v1.1 plan", err)
+	}
+	var fe *FieldError
+	if !errors.As(err, &fe) {
+		t.Fatalf("error %v is not a *FieldError", err)
+	}
+	if fe.Path != "Ptr" {
+		t.Errorf("FieldError.Path = %q, want %q", fe.Path, "Ptr")
+	}
+
+	// 解码端
+	var p P
+	_, err = Unmarshal([]byte{0x01, 0x02}, &p)
+	if err == nil {
+		t.Fatalf("Unmarshal accepted a pointer field, want error")
+	}
+	if !strings.Contains(err.Error(), "指针字段") {
+		t.Errorf("error %v does not mention 指针字段", err)
+	}
+}
+
+func TestCondThroughPointerEmbeddedStructIsRejected(t *testing.T) {
+	type Base struct {
+		Kind uint8
+	}
+	type P struct {
+		*Base
+		Option uint8 `deku:"cond=Kind == 1"`
+	}
+	_, err := Marshal(P{})
+	var ce *ConfigError
+	if !errors.As(err, &ce) {
+		t.Fatalf("error %v is not a *ConfigError", err)
+	}
+	if !strings.Contains(ce.Msg, "pointer-embedded") {
+		t.Errorf("ConfigError.Msg = %q, want it to mention the pointer embedding", ce.Msg)
+	}
+	if !strings.Contains(ce.Msg, "指针字段") {
+		t.Errorf("ConfigError.Msg = %q, want it to mention 指针字段", ce.Msg)
+	}
+	if strings.Contains(ce.Msg, "unknown field") {
+		t.Errorf("ConfigError.Msg = %q, must not report it as a missing field", ce.Msg)
+	}
+}
+
+func TestCountThroughPointerEmbeddedStructIsRejected(t *testing.T) {
+	type Base struct {
+		Count uint8
+	}
+	type P struct {
+		*Base
+		Data []uint8 `deku:"count=Count"`
+	}
+	_, err := Marshal(P{})
+	var ce *ConfigError
+	if !errors.As(err, &ce) {
+		t.Fatalf("error %v is not a *ConfigError", err)
+	}
+	if !strings.Contains(ce.Msg, "pointer-embedded") {
+		t.Errorf("ConfigError.Msg = %q, want it to mention the pointer embedding", ce.Msg)
+	}
+	if strings.Contains(ce.Msg, "unknown field") {
+		t.Errorf("ConfigError.Msg = %q, must not report it as a missing field", ce.Msg)
+	}
+}
+
+func TestUnknownFieldReferenceStillReportsNotFound(t *testing.T) {
+	type P struct {
+		A uint8 `deku:"cond=Missing"`
+	}
+	_, err := Marshal(P{})
+	var ce *ConfigError
+	if !errors.As(err, &ce) {
+		t.Fatalf("error %v is not a *ConfigError", err)
+	}
+	if !strings.Contains(ce.Msg, "unknown field") {
+		t.Errorf("ConfigError.Msg = %q, want it to report an unknown field", ce.Msg)
+	}
+	if strings.Contains(ce.Msg, "指针字段") {
+		t.Errorf("ConfigError.Msg = %q, must not blame the pointer fields", ce.Msg)
+	}
+
+	type Q struct {
+		Data []uint8 `deku:"count=Missing"`
+	}
+	_, err = Marshal(Q{})
+	if !errors.As(err, &ce) {
+		t.Fatalf("error %v is not a *ConfigError", err)
+	}
+	if !strings.Contains(ce.Msg, "unknown field") {
+		t.Errorf("ConfigError.Msg = %q, want it to report an unknown field", ce.Msg)
 	}
 }

@@ -140,7 +140,7 @@ func marshalValue(v reflect.Value, f *fieldInfo, ctx *marshalCtx) error {
 	case reflect.String:
 		return marshalString(v, f, ctx)
 	default:
-		return fmt.Errorf("unsupported kind: %s", v.Kind())
+		return unsupportedKindError(v.Kind())
 	}
 }
 
@@ -393,16 +393,24 @@ func marshalCustom(v reflect.Value, f *fieldInfo, ctx *marshalCtx, custom Custom
 
 // marshalString 序列化字符串。
 //
-// 声明了 bytes=N 的字符串必须长度恰好为 N：过长报错（不截断），
-// 过短报错（不补零），与 []byte 的定长语义保持一致（D5/R7）。
+// 声明了 bytes=N 的字符串采用 C 风格的定长语义：
+//   - 超出 N 字节报错（不截断）；
+//   - 不足 N 字节零填充到 N 字节（定长文本的常见协议语义）。
+//
+// 注意：[]byte / [N]byte 仍然是严格等长（既不补零也不截断），
+// 因为字节侧的精确长度本身有含义（校验和、UUID、魔数）。
 func marshalString(v reflect.Value, f *fieldInfo, ctx *marshalCtx) error {
 	str := v.String()
 	ctx.bw.align()
 	if f.opts.Bytes > 0 {
-		if len(str) != f.opts.Bytes {
+		if len(str) > f.opts.Bytes {
 			return fmt.Errorf("length mismatch: the field declares bytes=%d but the value holds %d bytes", f.opts.Bytes, len(str))
 		}
+		// 不足时零填充到声明长度。
 		ctx.bw.data = append(ctx.bw.data, str...)
+		for i := len(str); i < f.opts.Bytes; i++ {
+			ctx.bw.data = append(ctx.bw.data, 0)
+		}
 		return nil
 	}
 	ctx.bw.writeCString(str)
@@ -447,6 +455,16 @@ func nativeByteOrder() ByteOrder {
 		return LittleEndian
 	}
 	return BigEndian
+}
+
+// unsupportedKindError 返回不支持的类型的错误信息。
+//
+// 指针字段单独提示：v1 不支持，计划 v1.1 支持可选指针字段 *T。
+func unsupportedKindError(kind reflect.Kind) error {
+	if kind == reflect.Ptr {
+		return errors.New("pointer field is not supported in v1 (指针字段 v1 不支持); optional pointer fields *T are planned for v1.1")
+	}
+	return fmt.Errorf("unsupported kind: %s", kind)
 }
 
 // intSize 返回整数类型占用的字节数。

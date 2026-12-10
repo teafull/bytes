@@ -478,8 +478,11 @@ func TestUnsupportedKindsAreRejected(t *testing.T) {
 	if err == nil {
 		t.Fatalf("Marshal accepted a pointer field, want error")
 	}
-	if !strings.Contains(err.Error(), "unsupported kind") {
-		t.Errorf("error %v does not mention the unsupported kind", err)
+	if !strings.Contains(err.Error(), "指针字段") {
+		t.Errorf("error %v does not mention that pointer fields are unsupported", err)
+	}
+	if !strings.Contains(err.Error(), "v1.1") {
+		t.Errorf("error %v does not mention the v1.1 plan", err)
 	}
 }
 

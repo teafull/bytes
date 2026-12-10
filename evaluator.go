@@ -44,9 +44,9 @@ func parseCondSpec(t reflect.Type, expr string) (*condSpec, error) {
 
 	// 纯字段名：必须是同一结构体内的 bool 字段。
 	if isIdentifier(expr) {
-		path, sf, ok := resolveField(t, expr)
-		if !ok {
-			return nil, fmt.Errorf("condition %q references unknown field %q: conditions may only reference fields of the same struct", expr, expr)
+		path, sf, err := resolveField(t, expr)
+		if err != nil {
+			return nil, condFieldError(expr, expr, err)
 		}
 		if sf.Type.Kind() != reflect.Bool {
 			return nil, fmt.Errorf("condition %q references field %q of type %s, want a bool field", expr, expr, sf.Type)
@@ -64,9 +64,9 @@ func parseCondSpec(t reflect.Type, expr string) (*condSpec, error) {
 		if !isIdentifier(left) {
 			return nil, fmt.Errorf("invalid condition %q: %q is not a field name", expr, left)
 		}
-		path, sf, ok := resolveField(t, left)
-		if !ok {
-			return nil, fmt.Errorf("condition %q references unknown field %q: conditions may only reference fields of the same struct", expr, left)
+		path, sf, err := resolveField(t, left)
+		if err != nil {
+			return nil, condFieldError(expr, left, err)
 		}
 		if err := validateCondLiteral(sf.Type, right); err != nil {
 			return nil, fmt.Errorf("condition %q: %w", expr, err)
@@ -112,9 +112,9 @@ func parseCountSpec(t reflect.Type, expr string) (*countSpec, error) {
 
 	if isIdentifier(expr) {
 		// 纯字段名：count=Field
-		path, _, found := resolveField(t, expr)
-		if !found {
-			return nil, fmt.Errorf("count expression %q references unknown field %q: count expressions may only reference fields of the same struct", expr, expr)
+		path, _, err := resolveField(t, expr)
+		if err != nil {
+			return nil, countFieldError(expr, expr, err)
 		}
 		return &countSpec{raw: expr, name: expr, path: path, kind: countKindField}, nil
 	}
@@ -123,9 +123,9 @@ func parseCountSpec(t reflect.Type, expr string) (*countSpec, error) {
 	if !ok {
 		return nil, fmt.Errorf("invalid count expression %q", expr)
 	}
-	path, _, found := resolveField(t, name)
-	if !found {
-		return nil, fmt.Errorf("count expression %q references unknown field %q: count expressions may only reference fields of the same struct", expr, name)
+	path, _, err := resolveField(t, name)
+	if err != nil {
+		return nil, countFieldError(expr, name, err)
 	}
 	if op == "" {
 		return &countSpec{raw: expr, name: name, path: path, kind: countKindField}, nil
@@ -174,24 +174,37 @@ func isIdentifier(s string) bool {
 // resolveField 在结构体类型中查找字段，返回索引路径。
 //
 // 只在当前结构体（含嵌入结构体提升上来的字段）内查找，绝不向外层结构体查找（D6）。
-func resolveField(t reflect.Type, name string) ([]int, reflect.StructField, bool) {
+//
+// 返回的错误区分两类情况：
+//   - errFieldNotFound：结构体里确实没有这个字段（名字写错了）；
+//   - errPromotedThroughPointer：字段是通过指针嵌入的结构体提升上来的，
+//     它并不是不存在，而是指针嵌入本身在 v1 不支持。
+func resolveField(t reflect.Type, name string) ([]int, reflect.StructField, error) {
 	sf, ok := t.FieldByName(name)
 	if !ok {
-		return nil, reflect.StructField{}, false
+		return nil, reflect.StructField{}, errFieldNotFound
 	}
-	// 提升字段经过指针嵌入结构体时无法安全求值，直接拒绝。
+	// 提升字段经过指针嵌入结构体时无法安全求值。
 	cur := t
 	for i, idx := range sf.Index {
 		f := cur.Field(idx)
 		if i < len(sf.Index)-1 {
 			if f.Type.Kind() == reflect.Ptr {
-				return nil, sf, false
+				return nil, sf, errPromotedThroughPointer
 			}
 			cur = f.Type
 		}
 	}
-	return sf.Index, sf, true
+	return sf.Index, sf, nil
 }
+
+// 字段引用相关的内部错误。
+var (
+	// errFieldNotFound 表示结构体内不存在该字段。
+	errFieldNotFound = errors.New("field not found in the same struct")
+	// errPromotedThroughPointer 表示字段经由指针嵌入的结构体提升上来。
+	errPromotedThroughPointer = errors.New("field is promoted through a pointer-embedded struct")
+)
 
 // fieldByIndex 按索引路径取出字段值。
 func fieldByIndex(v reflect.Value, path []int) (reflect.Value, error) {
@@ -357,4 +370,27 @@ func compareUints(a uint, op string, b uint) bool {
 	default:
 		return false
 	}
+}
+
+// condFieldError 生成条件表达式里字段引用出错的提示。
+//
+// 区分“字段不存在”和“字段经由指针嵌入提升上来”两类情况，
+// 避免把后者误报成字段名写错。
+func condFieldError(expr, field string, err error) error {
+	if errors.Is(err, errPromotedThroughPointer) {
+		return fmt.Errorf("condition %q references field %q which is promoted through a pointer-embedded struct: "+
+			"pointer fields are not supported in v1 (指针字段 v1 不支持); optional pointer fields *T are planned for v1.1",
+			expr, field)
+	}
+	return fmt.Errorf("condition %q references unknown field %q: conditions may only reference fields of the same struct", expr, field)
+}
+
+// countFieldError 生成计数表达式里字段引用出错的提示（与 condFieldError 同构）。
+func countFieldError(expr, field string, err error) error {
+	if errors.Is(err, errPromotedThroughPointer) {
+		return fmt.Errorf("count expression %q references field %q which is promoted through a pointer-embedded struct: "+
+			"pointer fields are not supported in v1 (指针字段 v1 不支持); optional pointer fields *T are planned for v1.1",
+			expr, field)
+	}
+	return fmt.Errorf("count expression %q references unknown field %q: count expressions may only reference fields of the same struct", expr, field)
 }

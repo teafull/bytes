@@ -224,7 +224,7 @@ func TestStringField(t *testing.T) {
 
 	original := Packet{
 		Type:  1,
-		Name:  "testtest",
+		Name:  "test",
 		Value: 100,
 	}
 

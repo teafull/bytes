@@ -150,7 +150,7 @@ func unmarshalValue(v reflect.Value, f *fieldInfo, ctx *unmarshalCtx) error {
 	case reflect.String:
 		return unmarshalString(v, f, ctx)
 	default:
-		return fmt.Errorf("unsupported kind: %s", v.Kind())
+		return unsupportedKindError(v.Kind())
 	}
 }
 
