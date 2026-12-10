@@ -1,0 +1,295 @@
+{
+  "version": 1,
+  "library": "github.com/teafull/bytes",
+  "description": "bytes 库的黄金字节向量：机器可读的事实源，供跨语言对拍（Rust deku / C / Python）与防回归使用。每个向量给出结构体字段描述、输入值、期望输出 hex、期望字节长度，并逐字段说明期望 hex 是怎么算出来的。",
+  "conventions": {
+    "hex": "小写十六进制，不带空格或分隔符",
+    "default_endian": "big（字段未显式声明 endian= 时使用大端序）",
+    "bit_order": "MSB 优先：位域从当前字节的最高位开始填，写满一个字节后再写下一个字节",
+    "bits_packing": "bits= 的字段按声明顺序连续写入，不做字节对齐；非位域的整数/字节字段写入前先对齐到字节边界",
+    "count": "count=Field 表示该字段的元素个数由同一结构体内的 Field 字段决定；编码前会校验二者一致",
+    "cond": "cond=Field 表示条件成立时该字段才出现在报文里；条件不成立时该字段不占任何字节",
+    "bytes": "bytes=N 的 []byte 是严格等长：既不补零也不截断",
+    "note": "本文件刻意不使用定长 string（deku:\"bytes=N\" 的 string 字段），以免受「短则零填充」语义调整的影响"
+  },
+  "vectors": [
+    {
+      "name": "bitfield_4_4",
+      "description_zh": "位域：4 位 + 4 位拼成同一个字节，随后是一个大端 uint16。",
+      "struct": "goldenBitfield4x4",
+      "expected_hex": "a51234",
+      "expected_length": 3,
+      "derivation": "Version=0xA 占 4 位（bit7..bit4）→ 0xA<<4 = 0xA0；Kind=0x5 占同字节的低 4 位 → 0xA0|0x5 = 0xA5（字节 0）。位域写满一个字节后正好对齐，Count=0x1234 是大端 uint16 → 字节 1=0x12、字节 2=0x34。合计 3 字节：a5 12 34。",
+      "fields": [
+        {
+          "name": "Version",
+          "type": "uint8",
+          "tag": "deku:\"bits=4\"",
+          "value": "0xA",
+          "encoded_as": "字节 0 的高 4 位（bit7..bit4）"
+        },
+        {
+          "name": "Kind",
+          "type": "uint8",
+          "tag": "deku:\"bits=4\"",
+          "value": "0x5",
+          "encoded_as": "字节 0 的低 4 位（bit3..bit0）"
+        },
+        {
+          "name": "Count",
+          "type": "uint16",
+          "tag": "deku:\"endian=big\"",
+          "value": "0x1234",
+          "encoded_as": "字节 1..2，大端序"
+        }
+      ]
+    },
+    {
+      "name": "bitfield_cross_byte",
+      "description_zh": "位域跨字节：4 位 + 12 位 = 16 位，正好占满两个字节。",
+      "struct": "goldenBitfieldCross",
+      "expected_hex": "fabc",
+      "expected_length": 2,
+      "derivation": "Flag=0xF 占 4 位 → 1111；Payload=0xABC 占 12 位 → 101010111100。位流按 MSB 优先连续拼接：1111 1010 1011 1100 → 字节 0 = 0xFA、字节 1 = 0xBC。合计 2 字节：fa bc。",
+      "fields": [
+        {
+          "name": "Flag",
+          "type": "uint8",
+          "tag": "deku:\"bits=4\"",
+          "value": "0xF",
+          "encoded_as": "字节 0 的高 4 位（bit7..bit4）"
+        },
+        {
+          "name": "Payload",
+          "type": "uint16",
+          "tag": "deku:\"bits=12\"",
+          "value": "0xABC",
+          "encoded_as": "紧接 Flag 的 12 位（bit3..bit0 + 字节 1 的全部 8 位）"
+        }
+      ]
+    },
+    {
+      "name": "conditional_true",
+      "description_zh": "条件字段：条件成立，条件字段出现在报文里。",
+      "struct": "goldenConditional",
+      "expected_hex": "80beefdeadbeef",
+      "expected_length": 7,
+      "derivation": "HasExtra=true 占 1 位（bit7）→ 0x80；Reserved=0 占同字节低 7 位 → 字节 0 = 0x80。HasExtra 为真，Extra=0xBEEF（大端 uint16）→ 字节 1=0xBE、字节 2=0xEF。Payload=0xDEADBEEF（大端 uint32）→ 字节 3..6 = DE AD BE EF。合计 7 字节：80 be ef de ad be ef。",
+      "fields": [
+        {
+          "name": "HasExtra",
+          "type": "bool",
+          "tag": "deku:\"bits=1\"",
+          "value": "true",
+          "encoded_as": "字节 0 的最高位（bit7），1 表示条件成立"
+        },
+        {
+          "name": "Reserved",
+          "type": "uint8",
+          "tag": "deku:\"bits=7\"",
+          "value": "0x0",
+          "encoded_as": "字节 0 的低 7 位（bit6..bit0）"
+        },
+        {
+          "name": "Extra",
+          "type": "uint16",
+          "tag": "deku:\"cond=HasExtra,endian=big\"",
+          "value": "0xBEEF",
+          "encoded_as": "条件成立时出现：大端 uint16 → 字节 1..2"
+        },
+        {
+          "name": "Payload",
+          "type": "uint32",
+          "tag": "deku:\"endian=big\"",
+          "value": "0xDEADBEEF",
+          "encoded_as": "大端 uint32 → 字节 3..6"
+        }
+      ]
+    },
+    {
+      "name": "conditional_false",
+      "description_zh": "条件字段：条件不成立，条件字段完全不占字节。",
+      "struct": "goldenConditional",
+      "expected_hex": "7f01020304",
+      "expected_length": 5,
+      "derivation": "HasExtra=false 占 1 位（bit7）→ 0x00；Reserved=0x7F 占同字节低 7 位 → 字节 0 = 0x7F。HasExtra 为假，Extra 字段不出现在报文里（一个字节都不占）。Payload=0x01020304（大端 uint32）→ 字节 1..4 = 01 02 03 04。合计 5 字节：7f 01 02 03 04。",
+      "fields": [
+        {
+          "name": "HasExtra",
+          "type": "bool",
+          "tag": "deku:\"bits=1\"",
+          "value": "false",
+          "encoded_as": "字节 0 的最高位（bit7），0 表示条件不成立"
+        },
+        {
+          "name": "Reserved",
+          "type": "uint8",
+          "tag": "deku:\"bits=7\"",
+          "value": "0x7F",
+          "encoded_as": "字节 0 的低 7 位（bit6..bit0）"
+        },
+        {
+          "name": "Extra",
+          "type": "uint16",
+          "tag": "deku:\"cond=HasExtra,endian=big\"",
+          "value": "0x0",
+          "encoded_as": "条件不成立：字段不出现在报文中（期望 hex 里没有它的字节）"
+        },
+        {
+          "name": "Payload",
+          "type": "uint32",
+          "tag": "deku:\"endian=big\"",
+          "value": "0x1020304",
+          "encoded_as": "大端 uint32 → 字节 1..4"
+        }
+      ]
+    },
+    {
+      "name": "count_driven_array",
+      "description_zh": "变长数组：元素个数由报文里的 Count 字段驱动。",
+      "struct": "goldenCountArray",
+      "expected_hex": "0103010203040506",
+      "expected_length": 8,
+      "derivation": "Kind=0x01 → 字节 0 = 0x01。Count=3 → 字节 1 = 0x03。Items 是 count=Count 驱动的 []uint16，元素逐个按大端序写出：0x0102 → 01 02，0x0304 → 03 04，0x0506 → 05 06，即字节 2..7。合计 8 字节：01 03 01 02 03 04 05 06。",
+      "fields": [
+        {
+          "name": "Kind",
+          "type": "uint8",
+          "tag": "",
+          "value": "0x1",
+          "encoded_as": "字节 0"
+        },
+        {
+          "name": "Count",
+          "type": "uint8",
+          "tag": "",
+          "value": "0x3",
+          "encoded_as": "字节 1，决定 Items 的元素个数"
+        },
+        {
+          "name": "Items",
+          "type": "[]uint16",
+          "tag": "deku:\"count=Count,endian=big\"",
+          "value": "0x102,0x304,0x506",
+          "encoded_as": "3 个大端 uint16 → 字节 2..7"
+        }
+      ]
+    },
+    {
+      "name": "nested_struct",
+      "description_zh": "嵌套结构体：头部是另一个结构体，后面跟着 count 驱动的数组。",
+      "struct": "goldenNested",
+      "expected_hex": "1234560200010002",
+      "expected_length": 8,
+      "derivation": "Header 是嵌套结构体 goldenInner：A=0x1234（大端 uint16）→ 字节 0..1 = 12 34；B=0x56（uint8）→ 字节 2 = 56。Count=2 → 字节 3 = 0x02。Body 是 count=Count 驱动的 []uint16：0x0001 → 00 01，0x0002 → 00 02，即字节 4..7。合计 8 字节：12 34 56 02 00 01 00 02。",
+      "fields": [
+        {
+          "name": "Header",
+          "type": "goldenInner",
+          "tag": "",
+          "value": "{0x1234,0x56}",
+          "encoded_as": "嵌套结构体：字节 0..2（A 大端 uint16 + B uint8）",
+          "fields": [
+            {
+              "name": "A",
+              "type": "uint16",
+              "tag": "deku:\"endian=big\"",
+              "value": "0x1234",
+              "encoded_as": "字节 0..1，大端序"
+            },
+            {
+              "name": "B",
+              "type": "uint8",
+              "tag": "",
+              "value": "0x56",
+              "encoded_as": "字节 2"
+            }
+          ]
+        },
+        {
+          "name": "Count",
+          "type": "uint8",
+          "tag": "",
+          "value": "0x2",
+          "encoded_as": "字节 3，决定 Body 的元素个数"
+        },
+        {
+          "name": "Body",
+          "type": "[]uint16",
+          "tag": "deku:\"count=Count,endian=big\"",
+          "value": "0x1,0x2",
+          "encoded_as": "2 个大端 uint16 → 字节 4..7"
+        }
+      ]
+    },
+    {
+      "name": "mixed_endian",
+      "description_zh": "混合端序：同一条报文里大端与小端字段交替出现。",
+      "struct": "goldenMixedEndian",
+      "expected_hex": "01020403050607080c0b0a09",
+      "expected_length": 12,
+      "derivation": "BigA=0x0102 大端 → 字节 0..1 = 01 02。LittleB=0x0304 小端（低字节在前）→ 字节 2..3 = 04 03。BigC=0x05060708 大端 → 字节 4..7 = 05 06 07 08。LittleD=0x090A0B0C 小端 → 字节 8..11 = 0C 0B 0A 09。合计 12 字节：01 02 04 03 05 06 07 08 0c 0b 0a 09。",
+      "fields": [
+        {
+          "name": "BigA",
+          "type": "uint16",
+          "tag": "deku:\"endian=big\"",
+          "value": "0x102",
+          "encoded_as": "大端 uint16 → 字节 0..1"
+        },
+        {
+          "name": "LittleB",
+          "type": "uint16",
+          "tag": "deku:\"endian=little\"",
+          "value": "0x304",
+          "encoded_as": "小端 uint16 → 字节 2..3"
+        },
+        {
+          "name": "BigC",
+          "type": "uint32",
+          "tag": "deku:\"endian=big\"",
+          "value": "0x5060708",
+          "encoded_as": "大端 uint32 → 字节 4..7"
+        },
+        {
+          "name": "LittleD",
+          "type": "uint32",
+          "tag": "deku:\"endian=little\"",
+          "value": "0x90A0B0C",
+          "encoded_as": "小端 uint32 → 字节 8..11"
+        }
+      ]
+    },
+    {
+      "name": "fixed_length_bytes",
+      "description_zh": "定长字节数组：deku:\"bytes=4\" 的 []byte，严格等长，既不补零也不截断。",
+      "struct": "goldenFixedBytes",
+      "expected_hex": "7fdeadbeef11",
+      "expected_length": 6,
+      "derivation": "Tag=0x7F → 字节 0 = 0x7F。Blob 是 bytes=4 的 []byte，4 个字节原样写出 → 字节 1..4 = de ad be ef（长度必须恰好是 4，否则编码报错）。After=0x11 → 字节 5 = 0x11。合计 6 字节：7f de ad be ef 11。",
+      "fields": [
+        {
+          "name": "Tag",
+          "type": "uint8",
+          "tag": "",
+          "value": "0x7F",
+          "encoded_as": "字节 0"
+        },
+        {
+          "name": "Blob",
+          "type": "[]byte",
+          "tag": "deku:\"bytes=4\"",
+          "value": "deadbeef",
+          "encoded_as": "定长 4 字节，原样写出 → 字节 1..4"
+        },
+        {
+          "name": "After",
+          "type": "uint8",
+          "tag": "",
+          "value": "0x11",
+          "encoded_as": "字节 5"
+        }
+      ]
+    }
+  ]
+}
