@@ -36,15 +36,27 @@ type typeInfo struct {
 	customMarshaler bool
 }
 
+// 字段标志：把 walker 每个字段都要做的判断压缩成一次比较。
+const (
+	fSkip uint8 = 1 << iota // deku:"skip" / "-"
+	fPad                    // pad=N
+	fCond                   // cond=
+)
+
 // fieldInfo 描述结构体中的一个字段，以及它的编解码闭包。
+//
+// 字段按冷热排列：walker 每个字段都要碰的放前面，只在出错或变长路径上才用的放后面。
 type fieldInfo struct {
+	enc   encFunc // 字段的编码闭包
+	dec   decFunc // 字段的解码闭包
 	index int
-	name  string
-	typ   reflect.Type
-	opts  FieldOptions
+	flags uint8
 
 	cond  *plan.Cond
 	count *plan.Count
+
+	name string
+	typ  reflect.Type
 
 	// endian 是整字节字段的字节序来源：显式大端 / 显式小端 / 继承 per-call 的 Option。
 	// 字段级显式值优先于结构体级 endian=；位域字段忽略它（C8）。
@@ -61,9 +73,7 @@ type fieldInfo struct {
 	sub  *typeInfo
 	elem *typeInfo
 
-	// enc / dec 是字段的编解码闭包；elemEnc / elemDec 是非结构体元素的闭包。
-	enc     encFunc
-	dec     decFunc
+	// elemEnc / elemDec 是切片/数组里非结构体元素的闭包。
 	elemEnc encFunc
 	elemDec decFunc
 
@@ -73,6 +83,8 @@ type fieldInfo struct {
 	elemMinBits int
 	elemFixed   bool
 	elemStatic  bool
+
+	opts FieldOptions
 }
 
 // cacheEntry 是缓存中的条目，解析失败时 err 也会被缓存，避免重复解析。
@@ -92,8 +104,16 @@ var (
 	cacheMisses atomic.Int64
 )
 
+// lastPlan 是单条目的“最近一次用过的计划”：同一个 goroutine 反复编解码同一种报文时
+// （流式场景的常态）省掉一次 sync.Map 查找。无锁；类型不匹配就退回 typeCache。
+var lastPlan atomic.Pointer[typeInfo]
+
 // lookupTypeInfo 返回结构体类型的计划，必要时构建一次。
 func lookupTypeInfo(t reflect.Type) (*typeInfo, error) {
+	if p := lastPlan.Load(); p != nil && p.typ == t {
+		cacheHits.Add(1)
+		return p, nil
+	}
 	if v, ok := typeCache.Load(t); ok {
 		cacheHits.Add(1)
 		e := v.(*cacheEntry)
@@ -103,8 +123,12 @@ func lookupTypeInfo(t reflect.Type) (*typeInfo, error) {
 	cacheMisses.Add(1)
 	info, err := buildTypeInfo(t)
 	entry := &cacheEntry{info: info, err: err}
-	actual, _ := typeCache.LoadOrStore(t, entry)
+	actual, loaded := typeCache.LoadOrStore(t, entry)
 	e := actual.(*cacheEntry)
+	if !loaded {
+		// 只有本次构建的结果成为缓存条目时才更新单条目缓存，避免把被丢弃的计划留给别人。
+		lastPlan.CompareAndSwap(lastPlan.Load(), e.info)
+	}
 	return e.info, e.err
 }
 
@@ -162,17 +186,29 @@ func buildTypeInfo(t reflect.Type) (*typeInfo, error) {
 
 // newFieldInfo 把 plan 层的字段描述转成根包的字段节点。
 func newFieldInfo(d *plan.Field) *fieldInfo {
+	opts := fieldOptions(d.Opts)
+	var flags uint8
+	if opts.Skip {
+		flags |= fSkip
+	}
+	if opts.Pad > 0 {
+		flags |= fPad
+	}
+	if d.Cond != nil {
+		flags |= fCond
+	}
 	return &fieldInfo{
 		index:                d.Index,
-		name:                 d.Name,
-		typ:                  d.Type,
-		opts:                 fieldOptions(d.Opts),
+		flags:                flags,
 		cond:                 d.Cond,
 		count:                d.Count,
+		name:                 d.Name,
+		typ:                  d.Type,
 		endian:               d.Endian,
 		hasCustomMarshaler:   d.CustomMarshaler,
 		hasCustomUnmarshaler: d.CustomUnmarshaler,
 		last:                 d.Last,
+		opts:                 opts,
 	}
 }
 

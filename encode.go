@@ -126,22 +126,20 @@ func (st *encState) encodeStruct(p *typeInfo, v reflect.Value) error {
 	st.parent = v
 
 	for _, f := range p.fields {
-		if f.opts.Skip {
-			// skip: 不参与序列化，也不占字节。
-			continue
-		}
-		if pad := f.opts.Pad; pad > 0 {
-			st.nbits = 0
-			st.writeZeros(pad)
-			continue
-		}
-		if f.cond != nil {
-			ok, err := f.cond.Eval(v)
-			if err != nil {
+		if flags := f.flags; flags != 0 {
+			if flags&fSkip != 0 {
+				// skip: 不参与序列化，也不占字节。
+				continue
+			}
+			if flags&fPad != 0 {
+				st.nbits = 0
+				st.writeZeros(f.opts.Pad)
+				continue
+			}
+			if ok, err := f.cond.Eval(v); err != nil {
 				st.parent = prev
 				return st.attach(OpEncode, f.name, err)
-			}
-			if !ok {
+			} else if !ok {
 				continue
 			}
 		}
@@ -426,9 +424,9 @@ func encByteArray(f *fieldInfo) encFunc {
 			}
 		}
 		st.nbits = 0
-		if v.CanAddr() {
+		if data, ok := arrayBytes(v); ok {
 			// 可寻址的数组可以直接取到底层字节，一次 append 完成。
-			st.out = append(st.out, v.Slice(0, n).Bytes()...)
+			st.out = append(st.out, data...)
 			return nil
 		}
 		for i := 0; i < n; i++ {

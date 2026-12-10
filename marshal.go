@@ -6,6 +6,10 @@ import (
 	"reflect"
 )
 
+// minOutCapacity 是输出缓冲的最小初始容量：变长报文（切片/字符串/条件字段）的长度
+// 只能估算，给一个小小的余量，绝大多数小报文一次分配就够。
+const minOutCapacity = 64
+
 // ErrSliceNil 表示切片为 nil，无法序列化。
 var ErrSliceNil = errors.New("slice is nil")
 
@@ -136,8 +140,8 @@ func prepareOut(base []byte, minBytes int) []byte {
 		return base
 	}
 	n := len(base) + minBytes
-	if n < 16 {
-		n = 16
+	if n < minOutCapacity {
+		n = minOutCapacity
 	}
 	buf := make([]byte, len(base), n)
 	copy(buf, base)

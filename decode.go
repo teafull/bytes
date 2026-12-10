@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strconv"
 	"sync"
+	"unsafe"
 
 	"github.com/teafull/bytes/internal/plan"
 )
@@ -68,20 +69,13 @@ var decStatePool = sync.Pool{New: func() any { return new(decState) }}
 // getDecState 取一份干净的解码状态，并把它接到一段完整的输入上（切片模式）。
 func getDecState(cfg config, data []byte) *decState {
 	st := decStatePool.Get().(*decState)
-	st.data = data
-	st.pos = 0
-	st.end = len(data)
-	st.rd = nil
-	st.off = 0
-	st.frameStart = 0
-	st.limit = -1
-	st.frameRead = 0
-	st.acc = 0
-	st.nbits = 0
-	st.cfg = cfg
-	st.little = cfg.isLittle()
-	st.parent = reflect.Value{}
-	st.depth = 0
+	*st = decState{
+		data:   data,
+		end:    len(data),
+		limit:  -1,
+		cfg:    cfg,
+		little: cfg.isLittle(),
+	}
 	return st
 }
 
@@ -280,6 +274,14 @@ func (st *decState) readBits(n uint) (uint64, error) {
 		st.nbits -= n
 		return uint64(st.acc>>st.nbits) & (1<<n - 1), nil
 	}
+	if st.nbits == 0 && n <= 8 && st.rd == nil && st.pos < st.end {
+		// 快路径：切片模式、字节对齐、不超过一个字节的位域。
+		b := st.data[st.pos]
+		st.pos++
+		st.acc = b
+		st.nbits = 8 - n
+		return uint64(b>>(8-n)) & (1<<n - 1), nil
+	}
 	nbitsStart := int(st.nbits)
 	fetched, taken := 0, 0
 	var result uint64
@@ -309,30 +311,48 @@ func (st *decState) readBits(n uint) (uint64, error) {
 
 // readUint 读取一个定长整数，先对齐到字节边界。
 func (st *decState) readUint(size int, little bool) (uint64, error) {
-	byteOff, bitOff := st.mark()
+	nbits := st.nbits
 	st.nbits = 0
+	if nbits == 0 && st.rd == nil && st.end-st.pos >= size {
+		// 快路径：切片模式、字节对齐、输入足够。
+		p := st.data[st.pos : st.pos+size]
+		st.pos += size
+		return decodeUint(p, size, little), nil
+	}
+	return st.readUintSlow(size, little, nbits)
+}
+
+// readUintSlow 是 readUint 的通用路径：可能对齐、可能跨缓冲、可能出错。
+func (st *decState) readUintSlow(size int, little bool, nbits uint) (uint64, error) {
+	// 出错位置指向字段的起点（对齐之前的位偏移）。
+	bitOff := st.bits() - int64(nbits)
 	p, got, err := st.take(size)
 	if err != nil {
-		return 0, st.eofField(err, byteOff, bitOff, size, got)
+		return 0, st.eofField(err, int(bitOff/8), bitOff, size, got)
 	}
+	return decodeUint(p, size, little), nil
+}
+
+// decodeUint 按字节序解析一个 1/2/4/8 字节的整数。
+func decodeUint(p []byte, size int, little bool) uint64 {
 	switch size {
 	case 1:
-		return uint64(p[0]), nil
+		return uint64(p[0])
 	case 2:
 		if little {
-			return uint64(binary.LittleEndian.Uint16(p)), nil
+			return uint64(binary.LittleEndian.Uint16(p))
 		}
-		return uint64(binary.BigEndian.Uint16(p)), nil
+		return uint64(binary.BigEndian.Uint16(p))
 	case 4:
 		if little {
-			return uint64(binary.LittleEndian.Uint32(p)), nil
+			return uint64(binary.LittleEndian.Uint32(p))
 		}
-		return uint64(binary.BigEndian.Uint32(p)), nil
+		return uint64(binary.BigEndian.Uint32(p))
 	default:
 		if little {
-			return binary.LittleEndian.Uint64(p), nil
+			return binary.LittleEndian.Uint64(p)
 		}
-		return binary.BigEndian.Uint64(p), nil
+		return binary.BigEndian.Uint64(p)
 	}
 }
 
@@ -399,27 +419,25 @@ func (st *decState) decodeStruct(p *typeInfo, v reflect.Value) error {
 	st.parent = v
 
 	for _, f := range p.fields {
-		if f.opts.Skip {
-			// skip: 不参与反序列化，也不占字节。
-			continue
-		}
-		if pad := f.opts.Pad; pad > 0 {
-			if err := st.skipPad(f, pad); err != nil {
-				st.parent = prev
-				if err == io.EOF {
-					return err
+		if flags := f.flags; flags != 0 {
+			if flags&fSkip != 0 {
+				// skip: 不参与反序列化，也不占字节。
+				continue
+			}
+			if flags&fPad != 0 {
+				if err := st.skipPad(f.opts.Pad); err != nil {
+					st.parent = prev
+					if err == io.EOF {
+						return err
+					}
+					return st.attach(OpDecode, f.name, err)
 				}
-				return st.attach(OpDecode, f.name, err)
+				continue
 			}
-			continue
-		}
-		if f.cond != nil {
-			ok, err := f.cond.Eval(v)
-			if err != nil {
+			if ok, err := f.cond.Eval(v); err != nil {
 				st.parent = prev
 				return st.attach(OpDecode, f.name, err)
-			}
-			if !ok {
+			} else if !ok {
 				// 条件不成立：该字段没有出现在数据里，直接跳过。
 				continue
 			}
@@ -438,7 +456,7 @@ func (st *decState) decodeStruct(p *typeInfo, v reflect.Value) error {
 }
 
 // skipPad 跳过 pad= 声明的字节。
-func (st *decState) skipPad(f *fieldInfo, pad int) error {
+func (st *decState) skipPad(pad int) error {
 	st.nbits = 0
 	byteOff, bitOff := st.mark()
 	got, err := st.skip(pad)
@@ -963,8 +981,15 @@ func decByteSlice(f *fieldInfo) decFunc {
 		st.nbits = 0
 		// 先校验后分配：输入不足时直接报错，不分配（D3 / D18）。
 		if avail := st.remainingBits(); avail >= 0 && int64(length)*8 > avail {
+			cause := error(io.ErrUnexpectedEOF)
+			if kind == lengthCount {
+				// 报文里的 count 超过了剩余字节（每个元素 1 字节）：同时匹配 ErrCountMismatch。
+				cause = fmt.Errorf("%w: count %d exceeds the %d bytes left in the input "+
+					"(each element needs at least 1 byte): %w",
+					ErrCountMismatch, length, avail/8, io.ErrUnexpectedEOF)
+			}
 			return newFieldError(OpDecode, "", byteOff, bitOff,
-				"unexpected EOF", length, int(avail/8), io.ErrUnexpectedEOF)
+				"unexpected EOF", length, int(avail/8), cause)
 		}
 		buf, got, err := st.readByteSlice(length, kind)
 		if err != nil {
@@ -1020,8 +1045,7 @@ func decByteArray(f *fieldInfo) decFunc {
 		}
 		byteOff, bitOff := st.mark()
 		st.nbits = 0
-		if v.CanAddr() {
-			dst := v.Slice(0, n).Bytes()
+		if dst, ok := arrayBytes(v); ok {
 			if got, err := st.readFull(dst); err != nil {
 				return st.eofField(err, byteOff, bitOff, n, got)
 			}
@@ -1036,4 +1060,17 @@ func decByteArray(f *fieldInfo) decFunc {
 		}
 		return nil
 	}
+}
+
+// arrayBytes 返回可寻址的字节数组字段（[N]byte / [N]uint8）的底层字节视图，不拷贝。
+//
+// 这是库里唯一一处 unsafe：等价的 reflect.Value.Slice 每次调用都要在堆上分配一个
+// 切片头，而这里的数组本身就连续、可寻址，直接取第一个元素的地址即可。
+// 调用方保证 v 是元素类型为 uint8 的数组（见 buildEncCodec / buildDecCodec）。
+func arrayBytes(v reflect.Value) ([]byte, bool) {
+	n := v.Len()
+	if n == 0 || !v.CanAddr() || v.Index(0).Kind() != reflect.Uint8 {
+		return nil, false
+	}
+	return unsafe.Slice((*byte)(unsafe.Pointer(v.Index(0).UnsafeAddr())), n), true
 }
