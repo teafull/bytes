@@ -13,6 +13,9 @@ const (
 	NativeEndian                  // 本机字节序
 )
 
+// binary 返回对应的 encoding/binary 字节序。
+//
+// NativeEndian 按运行时判断（D9），不再固定为小端。
 func (bo ByteOrder) binary() binary.ByteOrder {
 	switch bo {
 	case BigEndian:
@@ -20,10 +23,23 @@ func (bo ByteOrder) binary() binary.ByteOrder {
 	case LittleEndian:
 		return binary.LittleEndian
 	case NativeEndian:
-		// 默认使用小端序作为 native
-		return binary.LittleEndian
+		return binary.NativeEndian
 	default:
 		return binary.BigEndian
+	}
+}
+
+// String 返回字节序的名称。
+func (bo ByteOrder) String() string {
+	switch bo {
+	case BigEndian:
+		return "big"
+	case LittleEndian:
+		return "little"
+	case NativeEndian:
+		return "native"
+	default:
+		return "unknown"
 	}
 }
 
@@ -37,6 +53,9 @@ type FieldOptions struct {
 	Skip      bool      // 是否跳过
 	Default   string    // 默认值
 	Pad       int       // 填充字节数
+
+	// HasEndian 标记 tag 中是否显式声明了 endian=。
+	HasEndian bool
 }
 
 // BitReader 位读取器接口
