@@ -280,8 +280,8 @@ func TestPadding(t *testing.T) {
 func TestCustomMarshaler(t *testing.T) {
 	type Packet struct {
 		Type   uint8
-		Custom CustomField
-		Length uint16 `deku:"endian=big"`
+		Custom CustomField `deku:"bytes=2"`
+		Length uint16      `deku:"endian=big"`
 	}
 
 	original := Packet{
