@@ -392,11 +392,17 @@ func marshalCustom(v reflect.Value, f *fieldInfo, ctx *marshalCtx, custom Custom
 }
 
 // marshalString 序列化字符串。
+//
+// 声明了 bytes=N 的字符串必须长度恰好为 N：过长报错（不截断），
+// 过短报错（不补零），与 []byte 的定长语义保持一致（D5/R7）。
 func marshalString(v reflect.Value, f *fieldInfo, ctx *marshalCtx) error {
 	str := v.String()
 	ctx.bw.align()
 	if f.opts.Bytes > 0 {
-		ctx.bw.writeFixedString(str, f.opts.Bytes)
+		if len(str) != f.opts.Bytes {
+			return fmt.Errorf("length mismatch: the field declares bytes=%d but the value holds %d bytes", f.opts.Bytes, len(str))
+		}
+		ctx.bw.data = append(ctx.bw.data, str...)
 		return nil
 	}
 	ctx.bw.writeCString(str)

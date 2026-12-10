@@ -295,11 +295,18 @@ func unmarshalSlice(v reflect.Value, f *fieldInfo, ctx *unmarshalCtx) error {
 	}
 
 	// 预检查剩余数据是否足够，避免为恶意 count 分配大块内存（D2/D3）。
+	//
+	// “按 count 需要 X 字节但只剩 Y 字节”本质上也是截断，
+	// 因此同时匹配 ErrCountMismatch 与 io.ErrUnexpectedEOF，
+	// 调用方（包括 ② 的流式 Decoder）可以统一判定。
 	if size := staticElemSize(elemType); size > 0 {
 		avail := ctx.br.Remaining()
 		if need := length * size; need > avail {
-			return fmt.Errorf("%w: %d elements of %d bytes need %d bytes, but only %d bytes are left",
-				ErrCountMismatch, length, size, need, avail)
+			return errors.Join(
+				fmt.Errorf("%w: %d elements of %d bytes need %d bytes, but only %d bytes are left",
+					ErrCountMismatch, length, size, need, avail),
+				io.ErrUnexpectedEOF,
+			)
 		}
 	}
 

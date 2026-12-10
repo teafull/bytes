@@ -379,7 +379,7 @@ func TestSliceOfStructs(t *testing.T) {
 	}
 	original := P{
 		Count: 2,
-		Items: []Item{{ID: 1, Name: "ab"}, {ID: 2, Name: "cd"}},
+		Items: []Item{{ID: 1, Name: "abcd"}, {ID: 2, Name: "efgh"}},
 	}
 	data, err := Marshal(original)
 	if err != nil {
@@ -389,7 +389,7 @@ func TestSliceOfStructs(t *testing.T) {
 	if _, err := Unmarshal(data, &got); err != nil {
 		t.Fatalf("Unmarshal failed: %v", err)
 	}
-	if len(got.Items) != 2 || got.Items[1].ID != 2 || got.Items[1].Name != "cd" {
+	if len(got.Items) != 2 || got.Items[1].ID != 2 || got.Items[1].Name != "efgh" {
 		t.Errorf("decoded %+v, want %+v", got, original)
 	}
 

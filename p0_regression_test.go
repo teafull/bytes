@@ -1193,3 +1193,114 @@ func TestBoolWithBitsOneIsABitField(t *testing.T) {
 		t.Fatalf("Marshal = %x, want 800064 (bool as one bit)", data)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// D5/R7 缺口：定长字符串必须精确匹配长度
+// ---------------------------------------------------------------------------
+
+func TestD5_FixedLengthStringMustMatchExactly(t *testing.T) {
+	type P8 struct {
+		Name string `deku:"bytes=8"`
+	}
+	type P4 struct {
+		Name string `deku:"bytes=4"`
+	}
+
+	// 过短：必须报错，不补零
+	_, err := Marshal(P8{Name: "test"})
+	if err == nil {
+		t.Fatalf("Marshal padded \"test\" to bytes=8, want error")
+	}
+	var fe *FieldError
+	if !errors.As(err, &fe) {
+		t.Fatalf("error %v is not a *FieldError", err)
+	}
+	if fe.Path != "Name" {
+		t.Errorf("FieldError.Path = %q, want %q", fe.Path, "Name")
+	}
+
+	// 过长：必须报错，不截断
+	_, err = Marshal(P4{Name: "toolong"})
+	if err == nil {
+		t.Fatalf("Marshal truncated \"toolong\" to bytes=4, want error")
+	}
+	if !errors.As(err, &fe) {
+		t.Fatalf("error %v is not a *FieldError", err)
+	}
+	if fe.Path != "Name" {
+		t.Errorf("FieldError.Path = %q, want %q", fe.Path, "Name")
+	}
+
+	// 长度恰好：正常且往返一致
+	data, err := Marshal(P4{Name: "abcd"})
+	if err != nil {
+		t.Fatalf("Marshal failed: %v", err)
+	}
+	if !bytes.Equal(data, []byte("abcd")) {
+		t.Fatalf("Marshal = %x, want 61626364", data)
+	}
+	var got P4
+	if _, err := Unmarshal(data, &got); err != nil {
+		t.Fatalf("Unmarshal failed: %v", err)
+	}
+	if got.Name != "abcd" {
+		t.Errorf("Name = %q, want %q", got.Name, "abcd")
+	}
+}
+
+func TestD5_FixedLengthStringTruncatedInputErrors(t *testing.T) {
+	type P struct {
+		Name string `deku:"bytes=8"`
+	}
+	var p P
+	_, err := Unmarshal([]byte("test"), &p)
+	if err == nil {
+		t.Fatalf("Unmarshal succeeded on a truncated fixed length string, want error")
+	}
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("error %v does not wrap io.ErrUnexpectedEOF", err)
+	}
+	var fe *FieldError
+	if !errors.As(err, &fe) {
+		t.Fatalf("error %v is not a *FieldError", err)
+	}
+	if fe.Path != "Name" {
+		t.Errorf("FieldError.Path = %q, want %q", fe.Path, "Name")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// D2/R7 缺口：字节不足的错误必须同时匹配 io.ErrUnexpectedEOF
+// ---------------------------------------------------------------------------
+
+func TestD2_CountShortageAlsoReportsUnexpectedEOF(t *testing.T) {
+	type P struct {
+		Count  uint32
+		Values []uint16 `deku:"count=Count"`
+	}
+	// count = 5 需要 10 字节，但只剩下 2 字节
+	var p P
+	_, err := Unmarshal([]byte{0x00, 0x00, 0x00, 0x05, 0x01, 0x02}, &p)
+	if err == nil {
+		t.Fatalf("Unmarshal succeeded with insufficient data, want error")
+	}
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("error %v does not match io.ErrUnexpectedEOF", err)
+	}
+	if !errors.Is(err, ErrCountMismatch) {
+		t.Errorf("error %v does not match ErrCountMismatch", err)
+	}
+	if errors.Is(err, io.EOF) {
+		t.Errorf("error %v must not be a bare io.EOF", err)
+	}
+	var fe *FieldError
+	if !errors.As(err, &fe) {
+		t.Fatalf("error %v is not a *FieldError", err)
+	}
+	if fe.Path != "Values" {
+		t.Errorf("FieldError.Path = %q, want %q", fe.Path, "Values")
+	}
+	if len(p.Values) != 0 {
+		t.Errorf("Values has %d elements, want 0", len(p.Values))
+	}
+}

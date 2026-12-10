@@ -224,7 +224,7 @@ func TestStringField(t *testing.T) {
 
 	original := Packet{
 		Type:  1,
-		Name:  "test",
+		Name:  "testtest",
 		Value: 100,
 	}
 
@@ -281,7 +281,7 @@ func TestCustomMarshaler(t *testing.T) {
 	type Packet struct {
 		Type   uint8
 		Custom CustomField `deku:"bytes=2"`
-		Length uint16 `deku:"endian=big"`
+		Length uint16      `deku:"endian=big"`
 	}
 
 	original := Packet{

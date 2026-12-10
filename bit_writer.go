@@ -116,17 +116,6 @@ func (bw *BitStreamWriter) writeUint(value uint64, size int, order ByteOrder) {
 	}
 }
 
-// writeFixedString 写入定长字符串：超出部分截断，不足部分补 0。
-func (bw *BitStreamWriter) writeFixedString(s string, size int) {
-	for i := 0; i < size; i++ {
-		if i < len(s) {
-			bw.data = append(bw.data, s[i])
-		} else {
-			bw.data = append(bw.data, 0)
-		}
-	}
-}
-
 // writeCString 写入以 \0 结尾的 C 字符串。
 func (bw *BitStreamWriter) writeCString(s string) {
 	bw.data = append(bw.data, s...)
