@@ -10,6 +10,7 @@ import (
 
 // BenchmarkMarshalAppendSmall 有余量的 dst：不分配。
 func BenchmarkMarshalAppendSmall(b *testing.B) {
+	withoutCacheStats(b)
 	pkt := smallPacket
 	dst := make([]byte, 0, 64)
 	b.ReportAllocs()
@@ -25,6 +26,7 @@ func BenchmarkMarshalAppendSmall(b *testing.B) {
 
 // BenchmarkEncoderSmall 流式编码：稳定状态下 0 allocs/op，每帧一次 Write。
 func BenchmarkEncoderSmall(b *testing.B) {
+	withoutCacheStats(b)
 	w := &discardWriter{}
 	enc := NewEncoder(w)
 	pkt := smallPacket
@@ -39,6 +41,7 @@ func BenchmarkEncoderSmall(b *testing.B) {
 
 // BenchmarkDecoderSmall 流式解码：读路径 0 allocs/op（目标结构体按指针传入）。
 func BenchmarkDecoderSmall(b *testing.B) {
+	withoutCacheStats(b)
 	frames := bytes.Repeat(smallPacketData, 1<<16)
 	dec := NewDecoder(bytes.NewReader(frames))
 	var pkt SmallPacket
@@ -57,6 +60,7 @@ func BenchmarkDecoderSmall(b *testing.B) {
 
 // BenchmarkMarshalSmallParallel 多核并发 Marshal 小包基准（A20 防回退）。
 func BenchmarkMarshalSmallParallel(b *testing.B) {
+	withoutCacheStats(b)
 	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
@@ -69,6 +73,7 @@ func BenchmarkMarshalSmallParallel(b *testing.B) {
 
 // BenchmarkUnmarshalSmallParallel 多核并发 Unmarshal 小包基准（A20 防回退）。
 func BenchmarkUnmarshalSmallParallel(b *testing.B) {
+	withoutCacheStats(b)
 	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {
 		var pkt SmallPacket
@@ -82,6 +87,7 @@ func BenchmarkUnmarshalSmallParallel(b *testing.B) {
 
 // BenchmarkMarshalAppendSmallParallel 多核并发 MarshalAppend 小包基准（A20 防回退）。
 func BenchmarkMarshalAppendSmallParallel(b *testing.B) {
+	withoutCacheStats(b)
 	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {
 		buf := make([]byte, 0, 16)
@@ -101,6 +107,7 @@ func (*discardWriter) Write(p []byte) (int, error) { return len(p), nil }
 
 // BenchmarkDecoderFrameSmall 长度前缀帧解码：每帧 = 2 字节前缀 + 5 字节报文。
 func BenchmarkDecoderFrameSmall(b *testing.B) {
+	withoutCacheStats(b)
 	frame := append([]byte{0, byte(len(smallPacketData))}, smallPacketData...)
 	stream := bytes.Repeat(frame, 1<<16)
 	dec := NewDecoder(bytes.NewReader(stream))

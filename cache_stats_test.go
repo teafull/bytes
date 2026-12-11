@@ -1,7 +1,6 @@
 package bytes
 
 import (
-	"flag"
 	"os"
 	"sync/atomic"
 	"testing"
@@ -14,11 +13,16 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	flag.Parse()
-	// 仅在普通测试模式下启用缓存统计，避免全局原子 RMW 污染多核并行基准（A20）。
-	if f := flag.Lookup("test.bench"); f == nil || f.Value.String() == "" {
-		onCacheHit = func() { cacheHits.Add(1) }
-		onCacheMiss = func() { cacheMisses.Add(1) }
-	}
+	onCacheHit = func() { cacheHits.Add(1) }
+	onCacheMiss = func() { cacheMisses.Add(1) }
 	os.Exit(m.Run())
+}
+
+// withoutCacheStats 在基准测量区间内关闭测试计数钩子，使基准精确反映发布构建
+// （热路径零全局原子 RMW）的真实性能，同时不破坏与基准同跑的缓存计数单测。
+func withoutCacheStats(b *testing.B) {
+	b.Helper()
+	oldHit, oldMiss := onCacheHit, onCacheMiss
+	onCacheHit, onCacheMiss = nil, nil
+	b.Cleanup(func() { onCacheHit, onCacheMiss = oldHit, oldMiss })
 }
