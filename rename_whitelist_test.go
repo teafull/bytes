@@ -1,6 +1,7 @@
 package deku
 
 import (
+	"bytes"
 	"errors"
 	"reflect"
 	"strings"
@@ -103,5 +104,35 @@ func TestUnsupportedKindsReturnConfigErrorAtPlanTime(t *testing.T) {
 	// 跳过的不支持字段（deku:"-"）不应报错
 	if err := Validate(withSkippedPtr{}); err != nil {
 		t.Errorf("Validate(withSkippedPtr) = %v, want nil", err)
+	}
+}
+
+type topLevelCustomPacket struct {
+	Raw []byte
+}
+
+func (p *topLevelCustomPacket) UnmarshalBinary(data []byte) error {
+	p.Raw = append([]byte(nil), data...)
+	return nil
+}
+
+// TestTopLevelCustomTypeUnboundedDecodeReturnsFieldError 验证白名单第 4 项：
+// 顶层自定义类型在无界流上 Decode 的报错包成 *FieldError。
+func TestTopLevelCustomTypeUnboundedDecodeReturnsFieldError(t *testing.T) {
+	dec := NewDecoder(bytes.NewReader([]byte{0x01, 0x02}))
+	var pkt topLevelCustomPacket
+	err := dec.Decode(&pkt)
+	if err == nil {
+		t.Fatalf("Decode on unbounded stream succeeded, want *FieldError")
+	}
+	var fe *FieldError
+	if !errors.As(err, &fe) {
+		t.Fatalf("Decode error = %T (%v), want *FieldError", err, err)
+	}
+	if fe.Op != OpDecode {
+		t.Errorf("FieldError.Op = %v, want %v", fe.Op, OpDecode)
+	}
+	if !strings.Contains(err.Error(), "unbounded stream") {
+		t.Errorf("error = %q, want it to mention unbounded stream", err.Error())
 	}
 }

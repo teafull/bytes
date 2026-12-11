@@ -408,7 +408,7 @@ func (st *decState) decodeTop(p *typeInfo, v reflect.Value) error {
 		if custom, ok := customUnmarshalerOf(v); ok {
 			data, err := st.readRest()
 			if err != nil {
-				return err
+				return st.attach(OpDecode, p.typ.Name(), err)
 			}
 			return custom.UnmarshalBinary(data)
 		}
