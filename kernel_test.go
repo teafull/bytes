@@ -732,29 +732,33 @@ func TestLastSliceWithoutLengthReadsTheRestOfTheStream(t *testing.T) {
 		Kind uint8
 		Rest []byte
 	}
+	// 无界流上没有长度声明的 []byte 不能靠 EOF 界定帧边界，必须报错（R1）。
 	d := NewDecoder(bytes.NewReader([]byte{1, 2, 3, 4}))
 	var got tail
-	if err := d.Decode(&got); err != nil {
-		t.Fatal(err)
-	}
-	if got.Kind != 1 || !bytes.Equal(got.Rest, []byte{2, 3, 4}) {
-		t.Fatalf("decoded %+v", got)
-	}
-	if err := d.Decode(new(tail)); err != io.EOF {
-		t.Errorf("Decode at stream end = %v, want io.EOF", err)
+	if err := d.Decode(&got); err == nil || !strings.Contains(err.Error(), "unbounded stream") {
+		t.Fatalf("Decode on unbounded stream = %v, want unbounded stream error", err)
 	}
 
-	// 帧模式下“剩余全部”就是帧体的剩余。
-	stream := []byte{3, 9, 0xAA, 0xBB}
+	// 帧模式下“剩余全部”就是帧体的剩余，两帧粘连能正确切分。
+	stream := []byte{3, 9, 0xAA, 0xBB, 2, 7, 0xCC}
 	d = NewDecoder(bytes.NewReader(stream))
 	if err := d.DecodeFrame(&got, FramePrefix{Size: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if got.Kind != 9 || !bytes.Equal(got.Rest, []byte{0xAA, 0xBB}) {
-		t.Fatalf("frame decode = %+v", got)
+		t.Fatalf("frame 1 decode = %+v", got)
+	}
+	if err := d.DecodeFrame(&got, FramePrefix{Size: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if got.Kind != 7 || !bytes.Equal(got.Rest, []byte{0xCC}) {
+		t.Fatalf("frame 2 decode = %+v", got)
+	}
+	if err := d.DecodeFrame(new(tail), FramePrefix{Size: 1}); err != io.EOF {
+		t.Errorf("DecodeFrame at stream end = %v, want io.EOF", err)
 	}
 
-	// 无界流上没有长度声明的非字节切片无法知道元素个数：明确报错而不是猜。
+	// 无界流上没有长度声明的非字节切片同样报错。
 	type words struct {
 		Kind  uint8
 		Words []uint16
@@ -802,9 +806,10 @@ func TestTopLevelCustomTypeConsumesTheWholeFrame(t *testing.T) {
 	if err := NewEncoder(&buf).Encode(&original); err != nil {
 		t.Fatal(err)
 	}
+	// 无界流上顶层自定义类型没有帧边界，必须报错（R1）。
 	var decoded CustomField
-	if err := NewDecoder(&buf).Decode(&decoded); err != nil || decoded.Value != 0x1234 {
-		t.Fatalf("Decode: %+v, %v", decoded, err)
+	if err := NewDecoder(&buf).Decode(&decoded); err == nil || !strings.Contains(err.Error(), "unbounded stream") {
+		t.Fatalf("Decode on unbounded stream = %v, want unbounded stream error", err)
 	}
 
 	// 顶层自定义类型 + 长度前缀帧：帧体就是交给 UnmarshalBinary 的全部字节。
@@ -876,5 +881,148 @@ func TestErrorPathsCarryOpAndPath(t *testing.T) {
 	_, err = Unmarshal([]byte{2, 1}, &w)
 	if !errors.As(err, &fe) || fe.Op != OpDecode || fe.Path != "Words" || !errors.Is(err, io.ErrUnexpectedEOF) || !errors.Is(err, ErrCountMismatch) {
 		t.Fatalf("decode error = %v, want FieldError{decode, Words, ErrCountMismatch + io.ErrUnexpectedEOF}", err)
+	}
+}
+
+func TestR3_LastExcludesSkippedTrailingFields(t *testing.T) {
+	// R3.1: 末尾只有 skip 字段时，其前面的 []byte 就是最后一个非 skip 字段，不应误报 C1。
+	type withSkippedTailSlice struct {
+		Data    []byte
+		Skipped uint8 `deku:"skip=true"`
+	}
+	if err := Validate(&withSkippedTailSlice{}); err != nil {
+		t.Fatalf("Validate with skipped trailing field = %v, want nil", err)
+	}
+	orig := withSkippedTailSlice{Data: []byte{1, 2, 3}, Skipped: 99}
+	raw, err := Marshal(&orig)
+	if err != nil {
+		t.Fatalf("Marshal = %v", err)
+	}
+	var got withSkippedTailSlice
+	if _, err := Unmarshal(raw, &got); err != nil {
+		t.Fatalf("Unmarshal = %v", err)
+	}
+	if !bytes.Equal(got.Data, []byte{1, 2, 3}) || got.Skipped != 0 {
+		t.Fatalf("got = %+v, want Data=[1 2 3] Skipped=0", got)
+	}
+
+	// R3.2: 末尾只有 skip 字段时，其前面的自定义类型字段不应误报 D17。
+	type withSkippedTailCustom struct {
+		Body    CustomField
+		Skipped uint8 `deku:"skip=true"`
+	}
+	if err := Validate(&withSkippedTailCustom{}); err != nil {
+		t.Fatalf("Validate custom with skipped trailing field = %v, want nil", err)
+	}
+	origC := withSkippedTailCustom{Body: CustomField{Value: 0x1234}, Skipped: 7}
+	rawC, err := Marshal(&origC)
+	if err != nil {
+		t.Fatalf("Marshal custom = %v", err)
+	}
+	var gotC withSkippedTailCustom
+	if _, err := Unmarshal(rawC, &gotC); err != nil {
+		t.Fatalf("Unmarshal custom = %v", err)
+	}
+	if gotC.Body.Value != 0x1234 || gotC.Skipped != 0 {
+		t.Fatalf("gotC = %+v, want Body=0x1234 Skipped=0", gotC)
+	}
+}
+
+func TestR4_FrameAndTrailingErrorsAreFieldErrors(t *testing.T) {
+	type oneByte struct{ V uint8 }
+	var fe *FieldError
+
+	// 1. DecodeFrame: ErrFrameTooLarge
+	d := NewDecoder(bytes.NewReader([]byte{10, 1, 2, 3}))
+	err := d.DecodeFrame(&oneByte{}, FramePrefix{Size: 1, MaxBody: 4})
+	if !errors.Is(err, ErrFrameTooLarge) || !errors.As(err, &fe) || fe.Op != OpDecode {
+		t.Fatalf("ErrFrameTooLarge = %v, want *FieldError wrapping ErrFrameTooLarge", err)
+	}
+
+	// 2. DecodeFrame: 前缀截断
+	d = NewDecoder(bytes.NewReader([]byte{0x00}))
+	err = d.DecodeFrame(&oneByte{}, FramePrefix{Size: 2})
+	if !errors.Is(err, io.ErrUnexpectedEOF) || !errors.As(err, &fe) || fe.Op != OpDecode {
+		t.Fatalf("prefix truncated = %v, want *FieldError wrapping io.ErrUnexpectedEOF", err)
+	}
+
+	// 3. DecodeFrame: 帧体截断（skip 剩余字节时）
+	d = NewDecoder(bytes.NewReader([]byte{4, 0xAA, 0xBB}))
+	err = d.DecodeFrame(&oneByte{}, FramePrefix{Size: 1})
+	if !errors.Is(err, io.ErrUnexpectedEOF) || !errors.As(err, &fe) || fe.Op != OpDecode {
+		t.Fatalf("frame body truncated = %v, want *FieldError wrapping io.ErrUnexpectedEOF", err)
+	}
+
+	// 4. DecodeFrame: WithDisallowTrailing
+	d = NewDecoder(bytes.NewReader([]byte{2, 0xAA, 0xBB}), WithDisallowTrailing())
+	err = d.DecodeFrame(&oneByte{}, FramePrefix{Size: 1})
+	if !errors.Is(err, ErrTrailingBytes) || !errors.As(err, &fe) || fe.Op != OpDecode {
+		t.Fatalf("frame trailing = %v, want *FieldError wrapping ErrTrailingBytes", err)
+	}
+
+	// 5. Unmarshal: WithDisallowTrailing
+	_, err = Unmarshal([]byte{0xAA, 0xBB}, &oneByte{}, WithDisallowTrailing())
+	if !errors.Is(err, ErrTrailingBytes) || !errors.As(err, &fe) || fe.Op != OpDecode {
+		t.Fatalf("unmarshal trailing = %v, want *FieldError wrapping ErrTrailingBytes", err)
+	}
+}
+
+func TestR6_EncodeLengthMismatchSentinel(t *testing.T) {
+	type fixedBytes struct {
+		B []byte `deku:"bytes=4"`
+	}
+	_, err := Marshal(&fixedBytes{B: []byte{1, 2}})
+	if !errors.Is(err, ErrLengthMismatch) {
+		t.Fatalf("fixed []byte error = %v, want ErrLengthMismatch", err)
+	}
+
+	type fixedStr struct {
+		S string `deku:"bytes=3"`
+	}
+	_, err = Marshal(&fixedStr{S: "abcd"})
+	if !errors.Is(err, ErrLengthMismatch) {
+		t.Fatalf("fixed string error = %v, want ErrLengthMismatch", err)
+	}
+}
+
+func TestR1_ValidateForStreamRejectsUnboundedTailFields(t *testing.T) {
+	// 1. 末尾无长度声明的 []byte：ValidateDefault 通过，ValidateStream 报 ConfigError。
+	type tailBytes struct {
+		Kind uint8
+		Rest []byte
+	}
+	if err := ValidateFor(&tailBytes{}, ValidateDefault); err != nil {
+		t.Fatalf("ValidateDefault(tailBytes) = %v, want nil", err)
+	}
+	var ce *ConfigError
+	if err := ValidateFor(&tailBytes{}, ValidateStream); !errors.As(err, &ce) || ce.Field != "Rest" {
+		t.Fatalf("ValidateStream(tailBytes) = %v, want *ConfigError on Rest", err)
+	}
+
+	// 2. 末尾无 bytes= 的自定义类型：ValidateDefault 通过，ValidateStream 报 ConfigError。
+	type tailCustom struct {
+		Kind uint8
+		Body CustomField
+	}
+	if err := ValidateFor(&tailCustom{}, ValidateDefault); err != nil {
+		t.Fatalf("ValidateDefault(tailCustom) = %v, want nil", err)
+	}
+	if err := ValidateFor(&tailCustom{}, ValidateStream); !errors.As(err, &ce) || ce.Field != "Body" {
+		t.Fatalf("ValidateStream(tailCustom) = %v, want *ConfigError on Body", err)
+	}
+
+	// 3. 顶层自定义类型：ValidateStream 报 ConfigError。
+	if err := ValidateFor(&CustomField{}, ValidateStream); !errors.As(err, &ce) {
+		t.Fatalf("ValidateStream(CustomField) = %v, want *ConfigError", err)
+	}
+
+	// 4. 带 count= / bytes= 的结构体：ValidateStream 通过。
+	type bounded struct {
+		Len  uint8
+		Data []byte      `deku:"count=Len"`
+		Body CustomField `deku:"bytes=2"`
+	}
+	if err := ValidateFor(&bounded{}, ValidateStream); err != nil {
+		t.Fatalf("ValidateStream(bounded) = %v, want nil", err)
 	}
 }

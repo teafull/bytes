@@ -576,7 +576,7 @@ func (st *decState) precheck(f *fieldInfo, length int) error {
 	return st.attachIndex(OpDecode, int(avail/int64(f.elemMinBits)), err)
 }
 
-// readRest 读取剩余的全部字节（最后一个没有长度声明的字段、顶层自定义类型）。
+// readRest 读取剩余的全部字节（切片模式为输入剩余，帧模式为帧体剩余；无界流报错）。
 func (st *decState) readRest() ([]byte, error) {
 	st.nbits = 0
 	if st.rd == nil {
@@ -590,11 +590,9 @@ func (st *decState) readRest() ([]byte, error) {
 		return data, nil
 	}
 	if st.limit < 0 {
-		// 无界流：读到 EOF 为止，EOF 是结束符而不是错误。
-		data, err := io.ReadAll(st.rd)
-		st.off += int64(len(data))
-		st.frameRead += len(data)
-		return data, err
+		// 无界流：帧边界必须由类型或帧前缀决定，流结束不是帧边界。
+		return nil, errors.New("bytes: cannot decode a slice without count=/bytes= from an unbounded stream; " +
+			"use Decoder.DecodeFrame or declare the length with count=/bytes=")
 	}
 	n := int(st.limit - st.off)
 	if n <= 0 {
@@ -607,7 +605,8 @@ func (st *decState) readRest() ([]byte, error) {
 			return nil, io.EOF
 		}
 		if errors.Is(err, io.ErrUnexpectedEOF) {
-			return nil, fmt.Errorf("bytes: %w: frame body truncated: need %d bytes, got %d", err, n, got)
+			return nil, newFieldError(OpDecode, "", 0, 0,
+				fmt.Sprintf("frame body truncated: need %d bytes, got %d", n, got), n, got, err)
 		}
 		return nil, err
 	}
@@ -974,7 +973,7 @@ func decByteSlice(f *fieldInfo) decFunc {
 			return err
 		}
 		if kind == lengthRest && length < 0 {
-			// 无界流：读到 EOF 为止。
+			// 无界流上不允许无长度声明的 []byte，走 readRest 统一报错。
 			data, err := st.readRest()
 			if err != nil {
 				return err

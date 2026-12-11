@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"reflect"
 	"sync"
-	"sync/atomic"
 
 	"github.com/teafull/bytes/internal/plan"
 	"github.com/teafull/bytes/internal/tag"
@@ -98,37 +97,29 @@ type cacheEntry struct {
 // 读路径无锁、无分配；每个 reflect.Type 只构建一次。
 var typeCache sync.Map // reflect.Type -> *cacheEntry
 
-// 缓存命中/未命中计数，仅用于测试与诊断。
+// 测试钩子：发布构建中恒为 nil，热路径零全局原子操作（R2）。
 var (
-	cacheHits   atomic.Int64
-	cacheMisses atomic.Int64
+	onCacheHit  func()
+	onCacheMiss func()
 )
-
-// lastPlan 是单条目的“最近一次用过的计划”：同一个 goroutine 反复编解码同一种报文时
-// （流式场景的常态）省掉一次 sync.Map 查找。无锁；类型不匹配就退回 typeCache。
-var lastPlan atomic.Pointer[typeInfo]
 
 // lookupTypeInfo 返回结构体类型的计划，必要时构建一次。
 func lookupTypeInfo(t reflect.Type) (*typeInfo, error) {
-	if p := lastPlan.Load(); p != nil && p.typ == t {
-		cacheHits.Add(1)
-		return p, nil
-	}
 	if v, ok := typeCache.Load(t); ok {
-		cacheHits.Add(1)
+		if onCacheHit != nil {
+			onCacheHit()
+		}
 		e := v.(*cacheEntry)
 		return e.info, e.err
 	}
 
-	cacheMisses.Add(1)
+	if onCacheMiss != nil {
+		onCacheMiss()
+	}
 	info, err := buildTypeInfo(t)
 	entry := &cacheEntry{info: info, err: err}
 	actual, _ := typeCache.LoadOrStore(t, entry)
 	e := actual.(*cacheEntry)
-	if e.info != nil {
-		// 只缓存构建成功的计划；并发构建同一类型时大家拿到的是同一个条目。
-		lastPlan.Store(e.info)
-	}
 	return e.info, e.err
 }
 

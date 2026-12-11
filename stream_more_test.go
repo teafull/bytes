@@ -79,16 +79,26 @@ func TestStreamRoundTripsEveryFieldKind(t *testing.T) {
 	if err := NewEncoder(&buf).Encode(&original); err != nil {
 		t.Fatal(err)
 	}
+	// streamEverything 末尾有不带 bytes= 的自定义字段 Tail，无界流上 Decode 必须报错（R1）。
 	d := NewDecoder(&buf)
 	var got streamEverything
-	if err := d.Decode(&got); err != nil {
-		t.Fatalf("Decode: %v", err)
+	if err := d.Decode(&got); err == nil || !strings.Contains(err.Error(), "unbounded stream") {
+		t.Fatalf("Decode on unbounded stream = %v, want unbounded stream error", err)
+	}
+
+	// 在 DecodeFrame 帧内，末尾自定义字段读取帧体剩余字节并正确往返。
+	var singleFramed bytes.Buffer
+	singleFramed.WriteByte(byte(len(data)))
+	singleFramed.Write(data)
+	d = NewDecoder(&singleFramed)
+	if err := d.DecodeFrame(&got, FramePrefix{Size: 1}); err != nil {
+		t.Fatalf("DecodeFrame: %v", err)
 	}
 	if !reflect.DeepEqual(got, viaUnmarshal) {
-		t.Fatalf("stream decode %+v != Unmarshal %+v", got, viaUnmarshal)
+		t.Fatalf("stream DecodeFrame %+v != Unmarshal %+v", got, viaUnmarshal)
 	}
-	if err := d.Decode(new(streamEverything)); err != io.EOF {
-		t.Errorf("Decode at stream end = %v, want io.EOF", err)
+	if err := d.DecodeFrame(new(streamEverything), FramePrefix{Size: 1}); err != io.EOF {
+		t.Errorf("DecodeFrame at stream end = %v, want io.EOF", err)
 	}
 
 	// 条件不成立时 Extra 不占字节，流式续读同样正确。

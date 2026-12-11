@@ -52,13 +52,94 @@ func MarshalAppend(dst []byte, v any, opts ...Option) ([]byte, error) {
 	return out, err
 }
 
+// ValidateMode 指定 ValidateFor 的校验目标入口。
+type ValidateMode int
+
+const (
+	// ValidateDefault 校验结构体是否可用于有界入口（Marshal / Unmarshal / DecodeFrame）。
+	ValidateDefault ValidateMode = iota
+	// ValidateStream 校验结构体是否可用于无界流入口（Decoder.Decode）：
+	// 除常规计划校验外，还拒绝末尾无 count=/bytes= 的切片以及无 bytes= 的自定义类型。
+	ValidateStream
+)
+
 // Validate 只构建 v 的计划、不做编码：tag 写错、cond=/count= 引用了别的结构体的字段、
 // 违反 C1/C8/D17 契约等问题在这里提前暴露，返回 *ConfigError。
 //
 // 接受的值与 Marshal 相同：结构体，或指向结构体的指针。
+// v1 支持的字段类型：bool、定宽有/无符号整数（int8..64/uint8..64/int/uint）、
+// float32/float64、string、切片、数组、嵌套结构体以及实现了 CustomMarshaler/CustomUnmarshaler 的类型；
+// 不受支持的字段类型（如指针 *T、map、chan、func、interface）目前在编解码期报错。
+//
+// 三种解码入口对“末尾无 count=/bytes= 字段”的语义对照（R1）：
+//
+//	入口              输入边界        末尾无长度声明的 []byte / 自定义类型
+//	Unmarshal         有界输入切片    允许（读输入剩余全部字节）
+//	DecodeFrame       有界帧体        允许（读帧体剩余全部字节）
+//	Decoder.Decode    无界流          报错（流结束不是帧边界，请声明 count=/bytes= 或改用 DecodeFrame）
+//
+// 若结构体将用于无界流 Decoder.Decode，请在 init/测试中调用 ValidateFor(v, ValidateStream) 提前暴露问题。
 func Validate(v any) error {
-	_, _, err := planFor(v)
-	return err
+	return ValidateFor(v, ValidateDefault)
+}
+
+// ValidateFor 按指定的 mode 校验 v 的计划，返回 *ConfigError。
+func ValidateFor(v any, mode ValidateMode) error {
+	p, _, err := planFor(v)
+	if err != nil {
+		return err
+	}
+	if mode == ValidateStream {
+		return validateStreamPlan(p, make(map[reflect.Type]bool))
+	}
+	return nil
+}
+
+func validateStreamPlan(p *typeInfo, seen map[reflect.Type]bool) error {
+	if seen[p.typ] {
+		return nil
+	}
+	seen[p.typ] = true
+
+	if p.customUnmarshaler {
+		return &ConfigError{
+			Type: p.typ,
+			Msg:  "cannot decode a custom type without a frame boundary on an unbounded stream; use Decoder.DecodeFrame",
+		}
+	}
+	for _, f := range p.fields {
+		if f.flags&fSkip != 0 {
+			continue
+		}
+		if f.typ.Kind() == reflect.Slice && f.opts.Bytes == 0 && f.count == nil {
+			return &ConfigError{
+				Type:  p.typ,
+				Field: f.name,
+				Msg:   "cannot decode a slice without count=/bytes= on an unbounded stream; use Decoder.DecodeFrame or declare count=/bytes=",
+			}
+		}
+		if f.hasCustomUnmarshaler {
+			if f.opts.Bytes == 0 {
+				return &ConfigError{
+					Type:  p.typ,
+					Field: f.name,
+					Msg:   "cannot decode a custom field without bytes= on an unbounded stream; use Decoder.DecodeFrame or declare bytes=N",
+				}
+			}
+			continue
+		}
+		if f.sub != nil {
+			if err := validateStreamPlan(f.sub, seen); err != nil {
+				return err
+			}
+		}
+		if f.elem != nil {
+			if err := validateStreamPlan(f.elem, seen); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // planFor 解析顶层实参并取出它的计划。

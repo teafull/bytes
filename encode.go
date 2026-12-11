@@ -345,7 +345,7 @@ func encString(f *fieldInfo) encFunc {
 		return func(st *encState, v reflect.Value) error {
 			s := v.String()
 			if len(s) > n {
-				return fmt.Errorf("length mismatch: the field declares bytes=%d but the value holds %d bytes", n, len(s))
+				return fmt.Errorf("%w: the field declares bytes=%d but the value holds %d bytes", ErrLengthMismatch, n, len(s))
 			}
 			st.out = append(st.out, s...)
 			for i := len(s); i < n; i++ {
@@ -379,7 +379,7 @@ func encByteSlice(f *fieldInfo) encFunc {
 		}
 		if n > 0 && len(data) != n {
 			// D5: 定长字段必须精确匹配，既不截断也不补零。
-			return fmt.Errorf("length mismatch: the field declares bytes=%d but the value holds %d bytes", n, len(data))
+			return fmt.Errorf("%w: the field declares bytes=%d but the value holds %d bytes", ErrLengthMismatch, n, len(data))
 		}
 		st.nbits = 0
 		st.out = append(st.out, data...)

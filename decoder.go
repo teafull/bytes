@@ -28,9 +28,10 @@ type FramePrefix struct {
 // io.ErrUnexpectedEOF；新帧起点遇到 EOF 返回裸 io.EOF。
 // 出错之后流的位置没有定义（可能停在帧中间），调用方应视为连接失步。
 type Decoder struct {
-	st  decState
-	cfg config
-	err error // 构造时的 Option 错误，延迟到 Decode 时报告
+	st       decState
+	cfg      config
+	lastPlan *typeInfo // 单 goroutine 复用的最近一次计划，避免重复查 sync.Map
+	err      error     // 构造时的 Option 错误，延迟到 Decode 时报告
 }
 
 // NewDecoder 用 r 创建一个解码器。
@@ -63,20 +64,41 @@ func NewDecoder(r io.Reader, opts ...Option) *Decoder {
 
 // Decode 从流里读出恰好一个 v 需要的字节并解码。
 //
-// v 必须是指向结构体的非空指针。字段的边界完全由计划决定（count=/bytes=/条件字段）；
-// 最后一个没有长度声明的 []byte 字段或顶层自定义类型会一直读到流结束。
+// v 必须是指向结构体的非空指针。字段的边界必须由计划决定（count=/bytes=/条件字段）；
+// 无界流上不允许末尾没有长度声明的切片或自定义类型（请改用 DecodeFrame 或显式声明长度）。
 // 流在新帧起点结束时返回裸 io.EOF；帧中途结束返回包着 io.ErrUnexpectedEOF 的 *FieldError。
 func (d *Decoder) Decode(v any) error {
 	if d.err != nil {
 		return d.err
 	}
-	p, rv, err := decodeTarget(v)
+	p, rv, err := d.decodeTarget(v)
 	if err != nil {
 		return err
 	}
 	st := &d.st
 	st.beginFrame()
 	return d.finish(st.decodeTop(p, rv))
+}
+
+func (d *Decoder) decodeTarget(v any) (*typeInfo, reflect.Value, error) {
+	rv := reflect.ValueOf(v)
+	if rv.Kind() != reflect.Ptr || rv.IsNil() {
+		return nil, rv, fmt.Errorf("bytes: unmarshal requires a non-nil pointer")
+	}
+	rv = rv.Elem()
+	if rv.Kind() != reflect.Struct {
+		return nil, rv, fmt.Errorf("bytes: unmarshal requires a pointer to struct, got pointer to %s", rv.Kind())
+	}
+	t := rv.Type()
+	if d.lastPlan != nil && d.lastPlan.typ == t {
+		return d.lastPlan, rv, nil
+	}
+	p, err := lookupTypeInfo(t)
+	if err != nil {
+		return nil, rv, err
+	}
+	d.lastPlan = p
+	return p, rv, nil
 }
 
 // DecodeFrame 解码一个带外部长度前缀的帧：先读 Size 字节的前缀得到帧体长度，
@@ -111,7 +133,7 @@ func (d *Decoder) DecodeFrame(v any, p FramePrefix) error {
 		return fmt.Errorf("bytes: invalid frame prefix endian %d (want BigEndian, LittleEndian or NativeEndian)", p.Endian)
 	}
 
-	target, rv, err := decodeTarget(v)
+	target, rv, err := d.decodeTarget(v)
 	if err != nil {
 		return err
 	}
@@ -127,7 +149,8 @@ func (d *Decoder) DecodeFrame(v any, p FramePrefix) error {
 			return io.EOF
 		}
 		if errors.Is(err, io.ErrUnexpectedEOF) {
-			return fmt.Errorf("bytes: %w: frame prefix truncated: need %d bytes, got %d", err, width, got)
+			return newFieldError(OpDecode, "", 0, 0,
+				fmt.Sprintf("frame prefix truncated: need %d bytes, got %d", width, got), width, got, err)
 		}
 		return fmt.Errorf("bytes: read frame prefix: %w", err)
 	}
@@ -149,7 +172,8 @@ func (d *Decoder) DecodeFrame(v any, p FramePrefix) error {
 		maxBody = d.cfg.MaxFrameBytes
 	}
 	if int(body) > maxBody {
-		return d.finish(fmt.Errorf("bytes: %w: frame body length %d exceeds the maximum %d", ErrFrameTooLarge, int(body), maxBody))
+		return d.finish(newFieldError(OpDecode, "", 0, 0,
+			fmt.Sprintf("frame body length %d exceeds the maximum %d", int(body), maxBody), maxBody, int(body), ErrFrameTooLarge))
 	}
 
 	// 3. 帧体内解码：读取范围被限制在帧体里。
@@ -165,13 +189,14 @@ func (d *Decoder) DecodeFrame(v any, p FramePrefix) error {
 	st.limit = -1
 	if left > 0 {
 		if d.cfg.DisallowTrailing {
-			return d.finish(fmt.Errorf("bytes: %w: %d bytes left in the frame after decoding %s",
-				ErrTrailingBytes, left, target.typ))
+			return d.finish(newFieldError(OpDecode, "", st.frameRead, int64(st.frameRead)*8,
+				fmt.Sprintf("%d bytes left in the frame after decoding %s", left, target.typ), 0, left, ErrTrailingBytes))
 		}
 		if got, err := st.skip(left); err != nil {
 			err = d.finish(err)
 			if errors.Is(err, io.ErrUnexpectedEOF) {
-				return fmt.Errorf("bytes: %w: frame body truncated: %d bytes missing", err, left-got)
+				return newFieldError(OpDecode, "", st.frameRead, int64(st.frameRead)*8,
+					fmt.Sprintf("frame body truncated: %d bytes missing", left-got), left, got, err)
 			}
 			return fmt.Errorf("bytes: skip frame body: %w", err)
 		}

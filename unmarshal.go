@@ -37,7 +37,8 @@ func UnmarshalBits(data []byte, v any, opts ...Option) (int, error) {
 	err = st.decodeTop(p, rv)
 	n := st.bits()
 	if err == nil && st.cfg.DisallowTrailing && st.pos != st.end {
-		err = fmt.Errorf("bytes: %w: %d bytes left after the value", ErrTrailingBytes, st.end-st.pos)
+		err = newFieldError(OpDecode, "", st.pos, int64(st.pos)*8,
+			fmt.Sprintf("%d bytes left after the value", st.end-st.pos), 0, st.end-st.pos, ErrTrailingBytes)
 	}
 	putDecState(st)
 	return int(n), err

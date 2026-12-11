@@ -55,6 +55,46 @@ func BenchmarkDecoderSmall(b *testing.B) {
 	}
 }
 
+// BenchmarkMarshalSmallParallel 多核并发 Marshal 小包基准（A20 防回退）。
+func BenchmarkMarshalSmallParallel(b *testing.B) {
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			if _, err := Marshal(&smallPacket); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
+// BenchmarkUnmarshalSmallParallel 多核并发 Unmarshal 小包基准（A20 防回退）。
+func BenchmarkUnmarshalSmallParallel(b *testing.B) {
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		var pkt SmallPacket
+		for pb.Next() {
+			if _, err := Unmarshal(smallPacketData, &pkt); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
+// BenchmarkMarshalAppendSmallParallel 多核并发 MarshalAppend 小包基准（A20 防回退）。
+func BenchmarkMarshalAppendSmallParallel(b *testing.B) {
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		buf := make([]byte, 0, 16)
+		var err error
+		for pb.Next() {
+			buf, err = MarshalAppend(buf[:0], &smallPacket)
+			if err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
 type discardWriter struct{}
 
 func (*discardWriter) Write(p []byte) (int, error) { return len(p), nil }

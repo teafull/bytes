@@ -58,7 +58,7 @@ type Field struct {
 	Cond  *Cond
 	Count *Count
 
-	// Last 表示该字段是所属结构体的最后一个导出字段（C1 / D17 共用的判定）。
+	// Last 表示该字段是所属结构体的最后一个非 skip 导出字段（C1 / D17 共用的判定）。
 	Last bool
 
 	// CustomMarshaler / CustomUnmarshaler 表示字段类型自身实现了自定义序列化接口。
@@ -195,13 +195,16 @@ func Describe(t reflect.Type, custom Custom) (*Struct, error) {
 		s.Fields = append(s.Fields, f)
 	}
 
-	if n := len(s.Fields); n > 0 {
-		s.Fields[n-1].Last = true
+	for i := len(s.Fields) - 1; i >= 0; i-- {
+		if !s.Fields[i].Opts.Skip {
+			s.Fields[i].Last = true
+			break
+		}
 	}
 
 	// C1: 非末尾的切片/字符串字段必须显式声明长度，否则会吞掉后续字段。
 	for _, f := range s.Fields {
-		if f.Last {
+		if f.Opts.Skip || f.Last {
 			continue
 		}
 		switch f.Type.Kind() {
