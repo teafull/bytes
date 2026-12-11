@@ -79,10 +79,13 @@ func getDecState(cfg config, data []byte) *decState {
 	return st
 }
 
-// putDecState 归还解码状态；不保留任何对调用方数据的引用。
+// putDecState 归还解码状态；不保留任何对调用方数据的引用，过大的临时缓冲也不留在池里。
 func putDecState(st *decState) {
 	st.data = nil
 	st.parent = reflect.Value{}
+	if cap(st.scratch) > streamBatchBytes {
+		st.scratch = nil
+	}
 	decStatePool.Put(st)
 }
 
@@ -597,14 +600,14 @@ func (st *decState) readRest() ([]byte, error) {
 	if n <= 0 {
 		return []byte{}, nil
 	}
-	buf := make([]byte, n)
-	k, err := st.readFull(buf)
+	// 帧体长度写在报文里，不可信：分批增长，不会为只有几字节的流分配整个帧体。
+	buf, got, err := st.readByteSliceGrowing(n)
 	if err != nil {
 		if err == io.EOF {
 			return nil, io.EOF
 		}
 		if errors.Is(err, io.ErrUnexpectedEOF) {
-			return nil, fmt.Errorf("bytes: %w: frame body truncated: need %d bytes, got %d", err, n, k)
+			return nil, fmt.Errorf("bytes: %w: frame body truncated: need %d bytes, got %d", err, n, got)
 		}
 		return nil, err
 	}
@@ -913,6 +916,8 @@ func decString(f *fieldInfo) decFunc {
 			return newFieldError(OpDecode, "", byteOff, bitOff,
 				"unterminated C string: missing NUL terminator", 1, 0, io.ErrUnexpectedEOF)
 		}
+		// 流上的 C 字符串长度由对端控制：以 MaxElements 为上限，对端不发 NUL 时不会无限占内存。
+		limit := st.cfg.MaxElements
 		st.scratch = st.scratch[:0]
 		for {
 			b, err := st.readByte()
@@ -925,6 +930,10 @@ func decString(f *fieldInfo) decFunc {
 			}
 			if b == 0 {
 				break
+			}
+			if len(st.scratch) >= limit {
+				return fmt.Errorf("%w: C string is longer than the maximum length %d",
+					ErrTooManyElements, limit)
 			}
 			st.scratch = append(st.scratch, b)
 		}

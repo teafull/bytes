@@ -610,3 +610,31 @@ func TestEncodeOffsetsPointAtFieldStart(t *testing.T) {
 		t.Fatalf("error = %v, want BitOffset 4", err)
 	}
 }
+
+func TestStreamCStringIsBoundedByMaxElements(t *testing.T) {
+	// 流上的 C 字符串由对端决定长度：对端一直不发 NUL 时，读到 MaxElements 就报错，
+	// 不会无限占内存。切片模式的输入本来就由调用方持有，不受影响（与 ① 一致）。
+	type P struct {
+		Name string
+	}
+	long := bytes.Repeat([]byte{'x'}, 1000)
+	d := NewDecoder(bytes.NewReader(long), WithMaxElements(64))
+	err := d.Decode(new(P))
+	if !errors.Is(err, ErrTooManyElements) {
+		t.Fatalf("stream error = %v, want ErrTooManyElements", err)
+	}
+	if _, err := Unmarshal(long, new(P), WithMaxElements(64)); err == nil {
+		t.Fatal("Unmarshal accepted an unterminated C string, want error")
+	} else if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("Unmarshal error = %v, want io.ErrUnexpectedEOF", err)
+	}
+	d = NewDecoder(bytes.NewReader(append(append([]byte{}, long...), 0)), WithMaxElements(64))
+	if err := d.Decode(new(P)); !errors.Is(err, ErrTooManyElements) {
+		t.Fatalf("stream error = %v, want ErrTooManyElements (the limit fires before the NUL)", err)
+	}
+	d = NewDecoder(bytes.NewReader(append(append([]byte{}, long[:64]...), 0)), WithMaxElements(64))
+	var p P
+	if err := d.Decode(&p); err != nil || len(p.Name) != 64 {
+		t.Fatalf("Decode: len=%d err=%v", len(p.Name), err)
+	}
+}

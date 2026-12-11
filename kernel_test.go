@@ -660,7 +660,14 @@ func TestSliceOfCustomTypeUsesThePlainStructLayout(t *testing.T) {
 	}
 }
 
+type kernelProbe struct {
+	A uint16 `deku:"endian=big"`
+	B uint8  `deku:"bits=4"`
+	C uint8  `deku:"bits=4"`
+}
+
 func TestPlanCacheIsConcurrencySafeUnderMixedTypes(t *testing.T) {
+	// 故意不用 cachePacket：cache_test.go 的命中/未命中计数用例依赖“该类型此前没有被解析过”。
 	var wg sync.WaitGroup
 	for g := 0; g < 8; g++ {
 		wg.Add(1)
@@ -671,7 +678,7 @@ func TestPlanCacheIsConcurrencySafeUnderMixedTypes(t *testing.T) {
 				var n int
 				switch g % 3 {
 				case 0:
-					_, err = Marshal(cachePacket{})
+					_, err = Marshal(kernelProbe{})
 				case 1:
 					n, err = Unmarshal(streamFrame, new(streamPacket))
 				default:
@@ -686,9 +693,9 @@ func TestPlanCacheIsConcurrencySafeUnderMixedTypes(t *testing.T) {
 	}
 	wg.Wait()
 	// 单条目缓存与 sync.Map 对同一类型给出同一个计划。
-	p1, _ := lookupTypeInfo(reflect.TypeOf(cachePacket{}))
-	p2, _ := lookupTypeInfo(reflect.TypeOf(cachePacket{}))
-	if p1 != p2 || p1.typ != reflect.TypeOf(cachePacket{}) {
+	p1, _ := lookupTypeInfo(reflect.TypeOf(kernelProbe{}))
+	p2, _ := lookupTypeInfo(reflect.TypeOf(kernelProbe{}))
+	if p1 != p2 || p1.typ != reflect.TypeOf(kernelProbe{}) {
 		t.Errorf("lookupTypeInfo returned different plans: %p != %p", p1, p2)
 	}
 }

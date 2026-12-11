@@ -123,11 +123,11 @@ func lookupTypeInfo(t reflect.Type) (*typeInfo, error) {
 	cacheMisses.Add(1)
 	info, err := buildTypeInfo(t)
 	entry := &cacheEntry{info: info, err: err}
-	actual, loaded := typeCache.LoadOrStore(t, entry)
+	actual, _ := typeCache.LoadOrStore(t, entry)
 	e := actual.(*cacheEntry)
-	if !loaded {
-		// 只有本次构建的结果成为缓存条目时才更新单条目缓存，避免把被丢弃的计划留给别人。
-		lastPlan.CompareAndSwap(lastPlan.Load(), e.info)
+	if e.info != nil {
+		// 只缓存构建成功的计划；并发构建同一类型时大家拿到的是同一个条目。
+		lastPlan.Store(e.info)
 	}
 	return e.info, e.err
 }
@@ -171,7 +171,11 @@ func buildTypeInfo(t reflect.Type) (*typeInfo, error) {
 		}
 		info.fields = append(info.fields, f)
 
-		if !f.opts.Skip && f.cond == nil {
+		if f.opts.Skip {
+			// skip 的字段不参与序列化，也不占字节。
+			continue
+		}
+		if f.cond == nil {
 			if bits, ok := f.minBits(); ok {
 				minBits += bits
 				continue
@@ -230,7 +234,13 @@ func fieldOptions(o tag.Options) FieldOptions {
 }
 
 // bind 为字段生成编解码闭包，并一次性解析嵌套结构体 / 结构体元素的计划。
+//
+// skip 的字段永远不会被编解码：不生成闭包，也不为它解析子计划
+// （与 ① 一致：被跳过的字段类型即使标签有问题也不影响所属结构体）。
 func (f *fieldInfo) bind() error {
+	if f.opts.Skip {
+		return nil
+	}
 	switch f.typ.Kind() {
 	case reflect.Struct:
 		sub, err := lookupTypeInfo(f.typ)
