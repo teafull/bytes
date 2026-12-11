@@ -31,6 +31,8 @@ var (
 	ErrFrameTooLarge = errors.New("frame too large")
 	// ErrValueOutOfRange 表示写入的值放不进指定的位宽（D4）。
 	ErrValueOutOfRange = errors.New("value out of range")
+	// ErrLengthMismatch 表示编码时定长字段（bytes=N）的实际长度与声明不符（D5）。
+	ErrLengthMismatch = errors.New("length mismatch")
 )
 
 // FieldError 描述一次字段级别的错误（D13）。

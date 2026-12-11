@@ -91,37 +91,6 @@ func (bw *BitStreamWriter) Align() error {
 	return nil
 }
 
-// align 内部使用的对齐实现。
-func (bw *BitStreamWriter) align() {
-	bw.bitPos = 0
-}
-
-// writeZeros 写入 n 个零字节。
-func (bw *BitStreamWriter) writeZeros(n int) {
-	for i := 0; i < n; i++ {
-		bw.data = append(bw.data, 0)
-	}
-}
-
-// writeUint 写入一个定长整数，按指定字节序输出。
-func (bw *BitStreamWriter) writeUint(value uint64, size int, order ByteOrder) {
-	if order == LittleEndian {
-		for i := 0; i < size; i++ {
-			bw.data = append(bw.data, byte(value>>(8*uint(i))))
-		}
-		return
-	}
-	for i := size - 1; i >= 0; i-- {
-		bw.data = append(bw.data, byte(value>>(8*uint(i))))
-	}
-}
-
-// writeCString 写入以 \0 结尾的 C 字符串。
-func (bw *BitStreamWriter) writeCString(s string) {
-	bw.data = append(bw.data, s...)
-	bw.data = append(bw.data, 0)
-}
-
 // Bytes 返回已经写出的字节。
 func (bw *BitStreamWriter) Bytes() []byte {
 	return bw.data
