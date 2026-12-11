@@ -136,3 +136,35 @@ func TestTopLevelCustomTypeUnboundedDecodeReturnsFieldError(t *testing.T) {
 		t.Errorf("error = %q, want it to mention unbounded stream", err.Error())
 	}
 }
+
+// TestSetGetLimitsFallbackBehavior 验证白名单第 5 项：
+// SetLimits/GetLimits 保留为 Option 的默认回退，行为不变，显式 Option 优先级更高。
+func TestSetGetLimitsFallbackBehavior(t *testing.T) {
+	orig := GetLimits()
+	defer SetLimits(orig)
+
+	SetLimits(Limits{MaxCollectionLen: 2, MaxDepth: orig.MaxDepth})
+	if got := GetLimits().MaxCollectionLen; got != 2 {
+		t.Fatalf("GetLimits().MaxCollectionLen = %d, want 2", got)
+	}
+
+	type pkt struct {
+		N    uint8
+		Data []uint8 `deku:"count=N"`
+	}
+	raw := []byte{3, 0xaa, 0xbb, 0xcc}
+
+	// 不传 Option 时回退到全局 SetLimits
+	var p pkt
+	if _, err := Unmarshal(raw, &p); !errors.Is(err, ErrTooManyElements) {
+		t.Fatalf("Unmarshal without Option error = %v, want ErrTooManyElements", err)
+	}
+
+	// 显式传入 WithMaxElements 覆盖全局回退
+	if _, err := Unmarshal(raw, &p, WithMaxElements(4)); err != nil {
+		t.Fatalf("Unmarshal with WithMaxElements(4) error = %v, want nil", err)
+	}
+	if len(p.Data) != 3 {
+		t.Errorf("len(p.Data) = %d, want 3", len(p.Data))
+	}
+}

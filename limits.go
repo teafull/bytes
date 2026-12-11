@@ -38,6 +38,9 @@ func init() {
 
 // SetLimits 设置全局解码上限。非正数的字段会被忽略（保留当前值），
 // 这样调用方不必为了"不限制"而传入特殊值。
+//
+// Deprecated: v1.1 起废弃，请改用 WithMaxElements / WithMaxDepth 等 Option；
+// 当前保留作为未传 Option 时的默认回退，行为不变。
 func SetLimits(l Limits) {
 	cur := GetLimits()
 	if l.MaxCollectionLen > 0 {
@@ -50,6 +53,9 @@ func SetLimits(l Limits) {
 }
 
 // GetLimits 返回当前生效的全局上限。
+//
+// Deprecated: v1.1 起废弃，请改用 WithMaxElements / WithMaxDepth 等 Option；
+// 当前保留作为未传 Option 时的默认回退，行为不变。
 func GetLimits() Limits {
 	return globalLimits.Load().(Limits)
 }
