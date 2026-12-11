@@ -177,38 +177,45 @@ for {
 
 ## 基准与覆盖率
 
-> 本节数字由 CI 每次 push 重新产出；下表为当前版本在本机实测结果。
+> 本节数字由 CI 每次 push 重新产出；下表为当前版本在安静状态下的本机实测结果。
 
-测试环境：`Apple M2 Pro (arm64)`，`Go 1.27.1`，库包语句覆盖率 **93.0%**。
+测量条件：
+- 机器：`Apple M2 Pro (arm64)`（10 核，`-cpu` 默认 `GOMAXPROCS=10`）
+- Go 版本：`Go 1.27.1`
+- 参数：`-benchtime=500ms`（标注"并行"的条目使用 `b.RunParallel`，其余为单核串行基准）
+- 库包语句覆盖率：**93.0%**
 
 复现命令：
 
 ```bash
 go test -cover .
-go test -bench=. -benchmem -benchtime=500ms .
+go test -run=NONE -bench=. -benchmem -benchtime=500ms .
 ```
 
-| 基准项 | ns/op | B/op | allocs/op | 说明 |
-|---|---:|---:|---:|---|
-| `BenchmarkTypeInfoCacheHit` | 14.54 | 0 | 0 | 类型计划缓存命中（读路径无锁无分配） |
-| `BenchmarkTypeInfoCacheMiss` | 1505 | 848 | 9 | 首次构建类型计划 |
-| `BenchmarkMarshalAppendSmall` | 74.74 | 0 | 0 | 复用目标切片（零额外分配） |
-| `BenchmarkEncoderSmall` | 50.44 | 0 | 0 | 流式 `Encoder.Encode` |
-| `BenchmarkDecoderSmall` | 69.78 | 0 | 0 | 流式 `Decoder.Decode` |
-| `BenchmarkDecoderFrameSmall` | 86.43 | 0 | 0 | 流式 `Decoder.DecodeFrame` |
-| `BenchmarkMarshalSmall` | 268.6 | 72 | 2 | 小型结构体序列化 |
-| `BenchmarkMarshalMedium` | 126.8 | 80 | 2 | 中型结构体序列化 |
-| `BenchmarkMarshalLarge` | 566.3 | 320 | 2 | 大型结构体序列化 |
-| `BenchmarkMarshalBitField` | 109.3 | 80 | 2 | 位域结构体序列化 |
-| `BenchmarkMarshalDynamicArray` | 164.3 | 96 | 2 | 动态切片序列化 |
-| `BenchmarkUnmarshalSmall` | 82.15 | 8 | 1 | 小型结构体反序列化 |
-| `BenchmarkUnmarshalMedium` | 127.9 | 16 | 1 | 中型结构体反序列化 |
-| `BenchmarkUnmarshalLarge` | 171.8 | 160 | 1 | 大型结构体反序列化 |
-| `BenchmarkUnmarshalBitField` | 104.1 | 16 | 1 | 位域结构体反序列化 |
-| `BenchmarkUnmarshalDynamicArray` | 196.8 | 80 | 3 | 动态切片反序列化 |
-| `BenchmarkMarshalSmallParallel` | 53.53 | 64 | 1 | 并发 `Marshal` |
-| `BenchmarkUnmarshalSmallParallel` | 26.04 | 0 | 0 | 并发 `Unmarshal` |
-| `BenchmarkMarshalAppendSmallParallel` | 15.84 | 0 | 0 | 并发 `MarshalAppend` |
+| 基准项 | 模式 | ns/op | B/op | allocs/op | 说明 |
+|---|---|---:|---:|---:|---|
+| `BenchmarkTypeInfoCacheHit` | 串行 | 9.296 | 0 | 0 | 类型计划缓存命中（读路径无锁无分配） |
+| `BenchmarkTypeInfoCacheMiss` | 串行 | 1167 | 848 | 9 | 首次构建类型计划 |
+| `BenchmarkMarshalCached` | 串行 | 70.97 | 64 | 1 | 缓存命中后的 `Marshal` |
+| `BenchmarkUnmarshalCached` | 串行 | 80.09 | 8 | 1 | 缓存命中后的 `Unmarshal` |
+| `BenchmarkMarshalAppendSmall` | 串行 | 56.24 | 0 | 0 | 复用目标切片（零额外分配） |
+| `BenchmarkEncoderSmall` | 串行 | 39.71 | 0 | 0 | 流式 `Encoder.Encode` |
+| `BenchmarkDecoderSmall` | 串行 | 55.60 | 0 | 0 | 流式 `Decoder.Decode` |
+| `BenchmarkDecoderFrameSmall` | 串行 | 69.53 | 0 | 0 | 流式 `Decoder.DecodeFrame` |
+| `BenchmarkMarshalSmall` | 串行 | 84.39 | 72 | 2 | 小型结构体序列化 |
+| `BenchmarkMarshalMedium` | 串行 | 125.8 | 80 | 2 | 中型结构体序列化 |
+| `BenchmarkMarshalLarge` | 串行 | 587.4 | 320 | 2 | 大型结构体序列化 |
+| `BenchmarkMarshalBitField` | 串行 | 108.1 | 80 | 2 | 位域结构体序列化 |
+| `BenchmarkMarshalDynamicArray` | 串行 | 167.9 | 96 | 2 | 动态切片序列化 |
+| `BenchmarkUnmarshalSmall` | 串行 | 81.43 | 8 | 1 | 小型结构体反序列化 |
+| `BenchmarkUnmarshalMedium` | 串行 | 123.2 | 16 | 1 | 中型结构体反序列化 |
+| `BenchmarkUnmarshalLarge` | 串行 | 167.1 | 160 | 1 | 大型结构体反序列化 |
+| `BenchmarkUnmarshalBitField` | 串行 | 102.0 | 16 | 1 | 位域结构体反序列化 |
+| `BenchmarkUnmarshalDynamicArray` | 串行 | 202.0 | 80 | 3 | 动态切片反序列化 |
+| `BenchmarkRoundtripSmall` | 串行 | 169.1 | 80 | 3 | 小型结构体往返（Marshal + Unmarshal） |
+| `BenchmarkMarshalSmallParallel` | 并行 | 35.51 | 64 | 1 | 多核并发 `Marshal` |
+| `BenchmarkUnmarshalSmallParallel` | 并行 | 18.33 | 0 | 0 | 多核并发 `Unmarshal` |
+| `BenchmarkMarshalAppendSmallParallel` | 并行 | 9.155 | 0 | 0 | 多核并发 `MarshalAppend` |
 
 ## 从 teafull/bytes 迁移
 
