@@ -3,7 +3,7 @@
 // 计划只由类型决定（字段顺序 + deku 标签 + 字段类型），不含任何 per-call 策略
 // （字节序默认值、长度上限等走 Option）。构建即校验：标签写错、引用了别的结构体
 // 的字段、违反 C1/C8/R12 等，都以 *Error 返回，调用方（根包）转成公开的
-// *bytes.ConfigError。
+// *deku.ConfigError。
 //
 // 本包不 import 根包：自定义序列化接口通过 Custom 注入，字节序枚举有自己的
 // 副本（tag.ByteOrder），由根包在绑定计划时转换。
@@ -16,7 +16,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/teafull/bytes/internal/tag"
+	"github.com/teafull/deku/internal/tag"
 )
 
 // Custom 描述库的自定义序列化接口。
@@ -87,7 +87,7 @@ type Struct struct {
 
 // Error 是计划构建阶段的配置错误。
 //
-// 根包把它转换成公开的 *bytes.ConfigError；这里不带 "bytes: " 前缀。
+// 根包把它转换成公开的 *deku.ConfigError；这里不带 "deku: " 前缀。
 type Error struct {
 	Type  reflect.Type
 	Field string
@@ -219,10 +219,47 @@ func Describe(t reflect.Type, custom Custom) (*Struct, error) {
 		}
 	}
 
+	// 不支持的字段类型在计划期直接报 ConfigError，避免延迟到运行期。
+	for _, f := range s.Fields {
+		if f.Opts.Skip || f.CustomMarshaler || f.CustomUnmarshaler {
+			continue
+		}
+		if !isSupportedFieldKind(f.Type.Kind()) {
+			if f.Type.Kind() == reflect.Ptr {
+				return nil, &Error{
+					Type:  t,
+					Field: f.Name,
+					Msg:   "pointer field is not supported in v1 (指针字段 v1 不支持); optional pointer fields *T are planned for v1.1",
+				}
+			}
+			return nil, &Error{
+				Type:  t,
+				Field: f.Name,
+				Msg:   fmt.Sprintf("unsupported kind: %s", f.Type.Kind()),
+			}
+		}
+	}
+
 	s.HasCustomMarshaler = typeHasCustomMarshaler(t, custom.Marshaler, make(map[reflect.Type]bool))
 	s.CustomMarshaler = implements(t, custom.Marshaler)
 	s.CustomUnmarshaler = implements(t, custom.Unmarshaler)
 	return s, nil
+}
+
+// isSupportedFieldKind 报告字段的 reflect.Kind 是否在 v1 支持的内置类型集合内。
+func isSupportedFieldKind(k reflect.Kind) bool {
+	switch k {
+	case reflect.Bool,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64,
+		reflect.String,
+		reflect.Slice, reflect.Array,
+		reflect.Struct:
+		return true
+	default:
+		return false
+	}
 }
 
 // endianModeOf 把标签里的字节序换算成 EndianMode（native 按运行时解析）。

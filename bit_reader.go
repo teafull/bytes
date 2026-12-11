@@ -1,4 +1,4 @@
-package bytes
+package deku
 
 import (
 	"errors"
@@ -7,6 +7,8 @@ import (
 )
 
 // BitStreamReader 位流读取器
+//
+// Deprecated: 内部已不用，待公开面终稿清单处置，计划 v1.1/④ 移除。
 type BitStreamReader struct {
 	data     []byte
 	position int
@@ -14,6 +16,9 @@ type BitStreamReader struct {
 	length   int
 }
 
+// NewBitStreamReader 创建位流读取器。
+//
+// Deprecated: 内部已不用，待公开面终稿清单处置，计划 v1.1/④ 移除。
 func NewBitStreamReader(data []byte) *BitStreamReader {
 	br := &BitStreamReader{}
 	br.init(data)

@@ -1,11 +1,11 @@
-package bytes
+package deku
 
 import (
 	"fmt"
 	"io"
 	"reflect"
 
-	"github.com/teafull/bytes/internal/plan"
+	"github.com/teafull/deku/internal/plan"
 )
 
 // 编解码闭包：由计划为每个字段生成，三个入口（Marshal / Unmarshal / Decoder）

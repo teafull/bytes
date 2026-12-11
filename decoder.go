@@ -1,4 +1,4 @@
-package bytes
+package deku
 
 import (
 	"bufio"
@@ -47,7 +47,7 @@ func NewDecoder(r io.Reader, opts ...Option) *Decoder {
 	cfg = d.cfg
 	if r == nil {
 		if d.err == nil {
-			d.err = errors.New("bytes: NewDecoder: nil reader")
+			d.err = errors.New("deku: NewDecoder: nil reader")
 		}
 		return d
 	}
@@ -83,11 +83,11 @@ func (d *Decoder) Decode(v any) error {
 func (d *Decoder) decodeTarget(v any) (*typeInfo, reflect.Value, error) {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() != reflect.Ptr || rv.IsNil() {
-		return nil, rv, fmt.Errorf("bytes: unmarshal requires a non-nil pointer")
+		return nil, rv, fmt.Errorf("deku: unmarshal requires a non-nil pointer")
 	}
 	rv = rv.Elem()
 	if rv.Kind() != reflect.Struct {
-		return nil, rv, fmt.Errorf("bytes: unmarshal requires a pointer to struct, got pointer to %s", rv.Kind())
+		return nil, rv, fmt.Errorf("deku: unmarshal requires a pointer to struct, got pointer to %s", rv.Kind())
 	}
 	t := rv.Type()
 	if d.lastPlan != nil && d.lastPlan.typ == t {
@@ -125,12 +125,12 @@ func (d *Decoder) DecodeFrame(v any, p FramePrefix) error {
 	case 1, 2, 4, 8:
 		width = p.Size
 	default:
-		return fmt.Errorf("bytes: invalid frame prefix size %d (want 1, 2, 4 or 8)", p.Size)
+		return fmt.Errorf("deku: invalid frame prefix size %d (want 1, 2, 4 or 8)", p.Size)
 	}
 	switch p.Endian {
 	case BigEndian, LittleEndian, NativeEndian:
 	default:
-		return fmt.Errorf("bytes: invalid frame prefix endian %d (want BigEndian, LittleEndian or NativeEndian)", p.Endian)
+		return fmt.Errorf("deku: invalid frame prefix endian %d (want BigEndian, LittleEndian or NativeEndian)", p.Endian)
 	}
 
 	target, rv, err := d.decodeTarget(v)
@@ -152,7 +152,7 @@ func (d *Decoder) DecodeFrame(v any, p FramePrefix) error {
 			return newFieldError(OpDecode, "", 0, 0,
 				fmt.Sprintf("frame prefix truncated: need %d bytes, got %d", width, got), width, got, err)
 		}
-		return fmt.Errorf("bytes: read frame prefix: %w", err)
+		return fmt.Errorf("deku: read frame prefix: %w", err)
 	}
 	value := prefixValue(hdr, p.Endian)
 
@@ -160,12 +160,12 @@ func (d *Decoder) DecodeFrame(v any, p FramePrefix) error {
 	body := value
 	if p.IncludesSelf {
 		if value < uint64(width) {
-			return d.finish(fmt.Errorf("bytes: invalid frame length %d: smaller than the %d byte prefix itself", value, width))
+			return d.finish(fmt.Errorf("deku: invalid frame length %d: smaller than the %d byte prefix itself", value, width))
 		}
 		body = value - uint64(width)
 	}
 	if body > uint64(math.MaxInt) {
-		return d.finish(fmt.Errorf("bytes: invalid frame length %d: does not fit in int", value))
+		return d.finish(fmt.Errorf("deku: invalid frame length %d: does not fit in int", value))
 	}
 	maxBody := p.MaxBody
 	if maxBody <= 0 {
@@ -198,7 +198,7 @@ func (d *Decoder) DecodeFrame(v any, p FramePrefix) error {
 				return newFieldError(OpDecode, "", st.frameRead, int64(st.frameRead)*8,
 					fmt.Sprintf("frame body truncated: %d bytes missing", left-got), left, got, err)
 			}
-			return fmt.Errorf("bytes: skip frame body: %w", err)
+			return fmt.Errorf("deku: skip frame body: %w", err)
 		}
 	}
 	return d.finish(nil)

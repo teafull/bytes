@@ -1,4 +1,4 @@
-package bytes
+package deku
 
 // 示例文件，展示了各种使用场景
 

@@ -1,4 +1,4 @@
-package bytes
+package deku
 
 import (
 	"encoding/binary"
@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/teafull/bytes/internal/plan"
+	"github.com/teafull/deku/internal/plan"
 )
 
 // encState 是编码内核的状态：输出缓冲 + 位域累加器 + per-call 策略。
@@ -165,7 +165,7 @@ func (st *encState) encodeElements(f *fieldInfo, v reflect.Value, elemEnc encFun
 			err = elemEnc(st, ev)
 		case ev.Kind() == reflect.Struct:
 			// 嵌套两层以上的切片/数组（如 [][]Item）没有元素计划。
-			err = fmt.Errorf("bytes: %s is not a struct element", ev.Type())
+			err = fmt.Errorf("deku: %s is not a struct element", ev.Type())
 		default:
 			err = unsupportedKindError(ev.Kind())
 		}

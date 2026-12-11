@@ -16,7 +16,7 @@
 ## 安装
 
 ```bash
-go get github.com/teafull/bytes
+go get github.com/teafull/deku
 ```
 
 ## 快速开始
@@ -28,7 +28,7 @@ package main
 
 import (
     "fmt"
-    "github.com/teafull/bytes"
+    "github.com/teafull/deku"
 )
 
 type PacketHeader struct {
@@ -46,7 +46,7 @@ func main() {
         Type:    2,
         Length:  16,
     }
-    data, err := bytes.Marshal(header)
+    data, err := deku.Marshal(header)
     if err != nil {
         panic(err)
     }
@@ -54,7 +54,7 @@ func main() {
 
     // 反序列化
     var decoded PacketHeader
-    _, err = bytes.Unmarshal(data, &decoded)
+    _, err = deku.Unmarshal(data, &decoded)
     if err != nil {
         panic(err)
     }
@@ -389,10 +389,10 @@ type Packet struct {
 }
 
 // 序列化
-data, _ := bytes.Marshal(packet)
+data, _ := deku.Marshal(packet)
 
 // 反序列化
-bytes.Unmarshal(data, &packet)
+deku.Unmarshal(data, &packet)
 ```
 
 ### 与 deku 库对比

@@ -1,4 +1,4 @@
-package bytes
+package deku
 
 import (
 	"bufio"
@@ -13,7 +13,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/teafull/bytes/internal/plan"
+	"github.com/teafull/deku/internal/plan"
 )
 
 // lengthKind 表示切片长度的来源。
@@ -408,7 +408,7 @@ func (st *decState) decodeTop(p *typeInfo, v reflect.Value) error {
 		if custom, ok := customUnmarshalerOf(v); ok {
 			data, err := st.readRest()
 			if err != nil {
-				return err
+				return st.attach(OpDecode, p.typ.Name(), err)
 			}
 			return custom.UnmarshalBinary(data)
 		}
@@ -481,7 +481,7 @@ func (st *decState) decodeElements(f *fieldInfo, v reflect.Value, from, to int, 
 			err = elemDec(st, ev)
 		case ev.Kind() == reflect.Struct:
 			// 嵌套两层以上的切片/数组（如 [][]Item）没有元素计划。
-			err = fmt.Errorf("bytes: %s is not a struct element", ev.Type())
+			err = fmt.Errorf("deku: %s is not a struct element", ev.Type())
 		default:
 			err = unsupportedKindError(ev.Kind())
 		}
@@ -591,7 +591,7 @@ func (st *decState) readRest() ([]byte, error) {
 	}
 	if st.limit < 0 {
 		// 无界流：帧边界必须由类型或帧前缀决定，流结束不是帧边界。
-		return nil, errors.New("bytes: cannot decode a slice without count=/bytes= from an unbounded stream; " +
+		return nil, errors.New("deku: cannot decode a slice without count=/bytes= from an unbounded stream; " +
 			"use Decoder.DecodeFrame or declare the length with count=/bytes=")
 	}
 	n := int(st.limit - st.off)
@@ -1016,7 +1016,7 @@ func decSlice(f *fieldInfo, elemDec decFunc) decFunc {
 			return err
 		}
 		if kind == lengthRest && length < 0 {
-			return errors.New("bytes: cannot decode a slice without count=/bytes= from an unbounded stream; " +
+			return errors.New("deku: cannot decode a slice without count=/bytes= from an unbounded stream; " +
 				"use Decoder.DecodeFrame or declare the length with count=/bytes=")
 		}
 		if length > st.cfg.MaxElements {
