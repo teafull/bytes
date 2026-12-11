@@ -170,17 +170,15 @@ func TestD11_CacheDoesNotChangeBehaviour(t *testing.T) {
 	}
 }
 
-func TestD11_ParseFieldTagsRejectsInvalidTags(t *testing.T) {
-	// ParseFieldTags 是对外保留的兼容入口：非法标签不会 panic，但也不会被静默接受
-	// （内部走的是严格解析）。
-	field := reflect.StructField{
-		Name: "V",
-		Type: reflect.TypeOf(uint8(0)),
-		Tag:  reflect.StructTag(`deku:"bits=0"`),
+func TestD11_InvalidTagsAreRejectedAtValidateTime(t *testing.T) {
+	// 非法标签不会被静默接受，在 Validate 计划期直接返回 *ConfigError。
+	type badBits struct {
+		V uint8 `deku:"bits=0"`
 	}
-	opts := ParseFieldTags(field)
-	if opts.Bits != 0 {
-		t.Errorf("ParseFieldTags accepted bits=0: %+v", opts)
+	err := Validate(badBits{})
+	var ce *ConfigError
+	if !errors.As(err, &ce) {
+		t.Fatalf("Validate accepted bits=0 or returned non-ConfigError: %v", err)
 	}
 }
 

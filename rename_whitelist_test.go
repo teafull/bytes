@@ -10,16 +10,11 @@ import (
 	"github.com/teafull/deku/internal/tag"
 )
 
-// TestTypeAliasByteOrderAndFieldOptions 验证白名单第 2 项：
-// ByteOrder 与 FieldOptions 是 internal/tag 对应类型的别名。
-func TestTypeAliasByteOrderAndFieldOptions(t *testing.T) {
+// TestTypeAliasByteOrder 验证 ByteOrder 是 internal/tag 对应类型的别名。
+func TestTypeAliasByteOrder(t *testing.T) {
 	if reflect.TypeOf(BigEndian) != reflect.TypeOf(tag.BigEndian) {
 		t.Fatalf("ByteOrder is not an alias of tag.ByteOrder: %v vs %v",
 			reflect.TypeOf(BigEndian), reflect.TypeOf(tag.BigEndian))
-	}
-	if reflect.TypeOf(FieldOptions{}) != reflect.TypeOf(tag.Options{}) {
-		t.Fatalf("FieldOptions is not an alias of tag.Options: %v vs %v",
-			reflect.TypeOf(FieldOptions{}), reflect.TypeOf(tag.Options{}))
 	}
 	// 验证 String() 方法通过别名正常可用
 	cases := []struct {
@@ -166,5 +161,78 @@ func TestSetGetLimitsFallbackBehavior(t *testing.T) {
 	}
 	if len(p.Data) != 3 {
 		t.Errorf("len(p.Data) = %d, want 3", len(p.Data))
+	}
+}
+
+// TestRecursiveElementKindValidation 验证对 slice/array 元素类型的递归校验：
+// 1. 嵌套容器 [][]int 允许且往返正常；
+// 2. []map[string]int、[]*uint16、[]chan int 在计划期直接返回 *ConfigError。
+func TestRecursiveElementKindValidation(t *testing.T) {
+	t.Run("nested slice [][]int roundtrip", func(t *testing.T) {
+		type nestedInt struct {
+			Count uint8
+			Rows  [][]int `deku:"count=Count"`
+		}
+		if err := Validate(nestedInt{}); err != nil {
+			t.Fatalf("Validate([][]int) = %v, want nil", err)
+		}
+		orig := nestedInt{Count: 2, Rows: [][]int{{1, 2}, {3, 4}}}
+		data, err := Marshal(orig)
+		if err != nil {
+			t.Fatalf("Marshal([][]int) failed: %v", err)
+		}
+		var got nestedInt
+		if _, err := Unmarshal(data, &got); err != nil {
+			t.Fatalf("Unmarshal([][]int) failed: %v", err)
+		}
+		if !reflect.DeepEqual(got, orig) {
+			t.Fatalf("roundtrip mismatch: got %+v, want %+v", got, orig)
+		}
+	})
+
+	for _, tc := range []struct {
+		name      string
+		val       any
+		wantField string
+		wantMsg   string
+	}{
+		{
+			name: "slice of map",
+			val: struct {
+				Items []map[string]int
+			}{},
+			wantField: "Items",
+			wantMsg:   "unsupported kind: map",
+		},
+		{
+			name: "slice of pointer",
+			val: struct {
+				Items []*uint16
+			}{},
+			wantField: "Items",
+			wantMsg:   "pointer field is not supported",
+		},
+		{
+			name: "slice of chan",
+			val: struct {
+				Items []chan int
+			}{},
+			wantField: "Items",
+			wantMsg:   "unsupported kind: chan",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := Validate(tc.val)
+			var ce *ConfigError
+			if !errors.As(err, &ce) {
+				t.Fatalf("Validate(%s) = %v, want *ConfigError", tc.name, err)
+			}
+			if ce.Field != tc.wantField {
+				t.Errorf("ConfigError.Field = %q, want %q", ce.Field, tc.wantField)
+			}
+			if !strings.Contains(ce.Msg, tc.wantMsg) {
+				t.Errorf("ConfigError.Msg = %q, want to contain %q", ce.Msg, tc.wantMsg)
+			}
+		})
 	}
 }

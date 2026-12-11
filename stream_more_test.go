@@ -407,28 +407,28 @@ func TestNestedCompositeElements(t *testing.T) {
 	}
 }
 
-func TestUnsupportedElementKindsAreReportedWithIndex(t *testing.T) {
+func TestUnsupportedElementKindsAreReportedAtPlanTime(t *testing.T) {
 	type ptrs struct {
 		Ptrs []*uint8
 	}
 	var p ptrs
 	_, err := Unmarshal([]byte{1}, &p)
-	var fe *FieldError
-	if !errors.As(err, &fe) || fe.Path != "Ptrs[0]" || !strings.Contains(err.Error(), "指针字段") {
-		t.Fatalf("decode error = %v", err)
+	var ce *ConfigError
+	if !errors.As(err, &ce) || ce.Field != "Ptrs" || !strings.Contains(err.Error(), "指针字段") {
+		t.Fatalf("decode error = %v, want *ConfigError for Ptrs", err)
 	}
 	one := uint8(1)
 	_, err = Marshal(ptrs{Ptrs: []*uint8{&one}})
-	if !errors.As(err, &fe) || fe.Path != "Ptrs[0]" || fe.Op != OpEncode || !strings.Contains(err.Error(), "指针字段") {
-		t.Fatalf("encode error = %v", err)
+	if !errors.As(err, &ce) || ce.Field != "Ptrs" || !strings.Contains(err.Error(), "指针字段") {
+		t.Fatalf("encode error = %v, want *ConfigError for Ptrs", err)
 	}
 	type maps struct {
 		Count uint8
 		Maps  []map[string]uint8 `deku:"count=Count"`
 	}
 	_, err = Marshal(maps{Count: 1, Maps: []map[string]uint8{{}}})
-	if !errors.As(err, &fe) || fe.Path != "Maps[0]" || !strings.Contains(err.Error(), "unsupported kind: map") {
-		t.Fatalf("encode error = %v", err)
+	if !errors.As(err, &ce) || ce.Field != "Maps" || !strings.Contains(err.Error(), "unsupported kind: map") {
+		t.Fatalf("encode error = %v, want *ConfigError for Maps", err)
 	}
 }
 

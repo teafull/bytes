@@ -23,15 +23,15 @@ var smallPacketData = []byte{0x12, 0x34, 0x12, 0x00, 0x10}
 
 // 中型数据包测试
 type MediumPacket struct {
-	Magic        uint16 `deku:"endian=big"`
-	Version      uint8  `deku:"bits=4"`
-	Type         uint8  `deku:"bits=4"`
-	Flags        uint8
-	HasOption    bool   `deku:"bits=1"`
-	Reserved     uint8  `deku:"bits=7"`
-	Option       uint8  `deku:"cond=HasOption"`
-	Length       uint16 `deku:"endian=big"`
-	Checksum     uint16 `deku:"endian=big"`
+	Magic     uint16 `deku:"endian=big"`
+	Version   uint8  `deku:"bits=4"`
+	Type      uint8  `deku:"bits=4"`
+	Flags     uint8
+	HasOption bool   `deku:"bits=1"`
+	Reserved  uint8  `deku:"bits=7"`
+	Option    uint8  `deku:"cond=HasOption"`
+	Length    uint16 `deku:"endian=big"`
+	Checksum  uint16 `deku:"endian=big"`
 }
 
 var mediumPacket = MediumPacket{
@@ -116,9 +116,9 @@ type InnerStruct struct {
 }
 
 type NestedPacket struct {
-	Magic   uint16     `deku:"endian=big"`
-	Header  InnerStruct
-	Length  uint16     `deku:"endian=big"`
+	Magic  uint16 `deku:"endian=big"`
+	Header InnerStruct
+	Length uint16 `deku:"endian=big"`
 }
 
 var nestedPacket = NestedPacket{
@@ -132,9 +132,9 @@ var nestedPacket = NestedPacket{
 
 // 条件字段测试
 type ConditionalPacket struct {
-	HasOption bool  `deku:"bits=1"`
-	Reserved  uint8 `deku:"bits=7"`
-	Option    uint8 `deku:"cond=HasOption"`
+	HasOption bool   `deku:"bits=1"`
+	Reserved  uint8  `deku:"bits=7"`
+	Option    uint8  `deku:"cond=HasOption"`
 	Payload   uint16 `deku:"endian=big"`
 }
 
@@ -272,32 +272,6 @@ func BenchmarkRoundtripLarge(b *testing.B) {
 		data, _ := Marshal(largePacket)
 		var pkt LargePacket
 		_, _ = Unmarshal(data, &pkt)
-	}
-}
-
-// 位操作基准测试
-func BenchmarkBitWrite(b *testing.B) {
-	bw := NewBitStreamWriter()
-	for i := 0; i < b.N; i++ {
-		bw.WriteBits(4, 0xA)
-		bw.WriteBits(4, 0xB)
-		bw.WriteBits(8, 0x12)
-		bw.WriteBits(16, 0x1234)
-		bw.WriteBits(32, 0x12345678)
-		bw.Reset()
-	}
-}
-
-func BenchmarkBitRead(b *testing.B) {
-	data := []byte{0xAB, 0x12, 0x34, 0x56, 0x78, 0x9A}
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		br := NewBitStreamReader(data)
-		br.ReadBits(4)
-		br.ReadBits(4)
-		br.ReadBits(8)
-		br.ReadBits(16)
-		br.ReadBits(32)
 	}
 }
 

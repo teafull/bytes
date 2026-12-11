@@ -53,8 +53,6 @@ var NativeIsLittle = func() bool {
 }()
 
 // Options 表示一个字段的标签选项。
-//
-// 根包的 deku.FieldOptions 是本类型的别名。
 type Options struct {
 	Endian    ByteOrder // 字节序
 	Bits      int       // 位宽
@@ -62,7 +60,6 @@ type Options struct {
 	Condition string    // 条件表达式
 	Count     string    // 计数表达式
 	Skip      bool      // 是否跳过
-	Default   string    // 默认值
 	Pad       int       // 填充字节数
 
 	// HasEndian 标记 tag 中是否显式声明了 endian=。
