@@ -1,9 +1,9 @@
-package bytes
+package deku
 
 import (
 	"reflect"
 
-	"github.com/teafull/bytes/internal/tag"
+	"github.com/teafull/deku/internal/tag"
 )
 
 // tagKey 是 deku 标签在 reflect.StructTag 里的键。

@@ -1,4 +1,4 @@
-package bytes
+package deku
 
 import (
 	"errors"
@@ -63,7 +63,7 @@ type FieldError struct {
 // Error 实现 error 接口。
 func (e *FieldError) Error() string {
 	var b strings.Builder
-	b.WriteString("bytes: ")
+	b.WriteString("deku: ")
 	if e.Op != "" {
 		b.WriteString(string(e.Op))
 		b.WriteString(": ")
@@ -106,7 +106,7 @@ type ConfigError struct {
 // Error 实现 error 接口。
 func (e *ConfigError) Error() string {
 	var b strings.Builder
-	b.WriteString("bytes: invalid deku tag")
+	b.WriteString("deku: invalid deku tag")
 	if e.Type != nil {
 		b.WriteString(" in ")
 		b.WriteString(e.Type.String())

@@ -1,4 +1,4 @@
-package bytes
+package deku
 
 import (
 	"encoding/binary"

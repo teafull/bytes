@@ -133,10 +133,10 @@ type Packet struct {
 }
 
 // 序列化
-data, _ := bytes.Marshal(packet)
+data, _ := deku.Marshal(packet)
 
 // 反序列化
-bytes.Unmarshal(data, &packet)
+deku.Unmarshal(data, &packet)
 ```
 
 ### 条件字段

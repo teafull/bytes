@@ -1,4 +1,4 @@
-package bytes
+package deku
 
 import (
 	"errors"
@@ -38,7 +38,7 @@ func (e *Encoder) Encode(v any) error {
 		return e.err
 	}
 	if e.w == nil {
-		return errors.New("bytes: Encoder has no writer")
+		return errors.New("deku: Encoder has no writer")
 	}
 	p, rv, err := e.planFor(v)
 	if err != nil {
@@ -74,12 +74,12 @@ func (e *Encoder) planFor(v any) (*typeInfo, reflect.Value, error) {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() == reflect.Ptr {
 		if rv.IsNil() {
-			return nil, rv, errors.New("bytes: cannot marshal a nil pointer")
+			return nil, rv, errors.New("deku: cannot marshal a nil pointer")
 		}
 		rv = rv.Elem()
 	}
 	if rv.Kind() != reflect.Struct {
-		return nil, rv, errors.New("bytes: expected struct, got " + rv.Kind().String())
+		return nil, rv, errors.New("deku: expected struct, got " + rv.Kind().String())
 	}
 	t := rv.Type()
 	if e.lastPlan != nil && e.lastPlan.typ == t {

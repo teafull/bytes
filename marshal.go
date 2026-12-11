@@ -1,4 +1,4 @@
-package bytes
+package deku
 
 import (
 	"errors"
@@ -147,12 +147,12 @@ func planFor(v any) (*typeInfo, reflect.Value, error) {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() == reflect.Ptr {
 		if rv.IsNil() {
-			return nil, rv, fmt.Errorf("bytes: cannot marshal a nil pointer")
+			return nil, rv, fmt.Errorf("deku: cannot marshal a nil pointer")
 		}
 		rv = rv.Elem()
 	}
 	if rv.Kind() != reflect.Struct {
-		return nil, rv, fmt.Errorf("bytes: expected struct, got %s", rv.Kind())
+		return nil, rv, fmt.Errorf("deku: expected struct, got %s", rv.Kind())
 	}
 
 	p, err := lookupTypeInfo(rv.Type())
@@ -177,11 +177,11 @@ func addressableForCustom(rv reflect.Value, p *typeInfo) reflect.Value {
 func decodeTarget(v any) (*typeInfo, reflect.Value, error) {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() != reflect.Ptr || rv.IsNil() {
-		return nil, rv, errors.New("bytes: must pass a non-nil pointer")
+		return nil, rv, errors.New("deku: must pass a non-nil pointer")
 	}
 	rv = rv.Elem()
 	if rv.Kind() != reflect.Struct {
-		return nil, rv, fmt.Errorf("bytes: expected struct, got %s", rv.Kind())
+		return nil, rv, fmt.Errorf("deku: expected struct, got %s", rv.Kind())
 	}
 
 	p, err := lookupTypeInfo(rv.Type())

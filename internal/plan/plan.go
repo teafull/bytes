@@ -3,7 +3,7 @@
 // 计划只由类型决定（字段顺序 + deku 标签 + 字段类型），不含任何 per-call 策略
 // （字节序默认值、长度上限等走 Option）。构建即校验：标签写错、引用了别的结构体
 // 的字段、违反 C1/C8/R12 等，都以 *Error 返回，调用方（根包）转成公开的
-// *bytes.ConfigError。
+// *deku.ConfigError。
 //
 // 本包不 import 根包：自定义序列化接口通过 Custom 注入，字节序枚举有自己的
 // 副本（tag.ByteOrder），由根包在绑定计划时转换。
@@ -16,7 +16,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/teafull/bytes/internal/tag"
+	"github.com/teafull/deku/internal/tag"
 )
 
 // Custom 描述库的自定义序列化接口。
@@ -87,7 +87,7 @@ type Struct struct {
 
 // Error 是计划构建阶段的配置错误。
 //
-// 根包把它转换成公开的 *bytes.ConfigError；这里不带 "bytes: " 前缀。
+// 根包把它转换成公开的 *deku.ConfigError；这里不带 "deku: " 前缀。
 type Error struct {
 	Type  reflect.Type
 	Field string

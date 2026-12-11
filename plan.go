@@ -1,4 +1,4 @@
-package bytes
+package deku
 
 import (
 	"errors"
@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"sync"
 
-	"github.com/teafull/bytes/internal/plan"
-	"github.com/teafull/bytes/internal/tag"
+	"github.com/teafull/deku/internal/plan"
+	"github.com/teafull/deku/internal/tag"
 )
 
 // typeInfo 描述一个结构体类型的编解码计划（D11，裁定书 §2 的 plan 层）。
@@ -133,7 +133,7 @@ var customInterfaces = plan.Custom{
 // 再把布局绑定成编解码闭包（含嵌套结构体与结构体元素的计划）。
 func buildTypeInfo(t reflect.Type) (*typeInfo, error) {
 	if t.Kind() != reflect.Struct {
-		return nil, fmt.Errorf("bytes: expected struct, got %s", t.Kind())
+		return nil, fmt.Errorf("deku: expected struct, got %s", t.Kind())
 	}
 
 	layout, err := plan.Describe(t, customInterfaces)

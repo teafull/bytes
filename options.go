@@ -1,9 +1,9 @@
-package bytes
+package deku
 
 import (
 	"fmt"
 
-	"github.com/teafull/bytes/internal/tag"
+	"github.com/teafull/deku/internal/tag"
 )
 
 // Option 是单次调用的编解码策略，作为 Marshal / Unmarshal / Decoder / Encoder 的可选参数。
@@ -100,19 +100,19 @@ func (c *config) validate() error {
 	switch c.Endian {
 	case BigEndian, LittleEndian, NativeEndian:
 	default:
-		return fmt.Errorf("bytes: invalid option: WithEndian(%d): want BigEndian, LittleEndian or NativeEndian", c.Endian)
+		return fmt.Errorf("deku: invalid option: WithEndian(%d): want BigEndian, LittleEndian or NativeEndian", c.Endian)
 	}
 	if c.MaxElements <= 0 {
-		return fmt.Errorf("bytes: invalid option: WithMaxElements(%d): must be greater than zero", c.MaxElements)
+		return fmt.Errorf("deku: invalid option: WithMaxElements(%d): must be greater than zero", c.MaxElements)
 	}
 	if c.MaxDepth <= 0 {
-		return fmt.Errorf("bytes: invalid option: WithMaxDepth(%d): must be greater than zero", c.MaxDepth)
+		return fmt.Errorf("deku: invalid option: WithMaxDepth(%d): must be greater than zero", c.MaxDepth)
 	}
 	if c.MaxFrameBytes <= 0 {
-		return fmt.Errorf("bytes: invalid option: WithMaxFrameBytes(%d): must be greater than zero", c.MaxFrameBytes)
+		return fmt.Errorf("deku: invalid option: WithMaxFrameBytes(%d): must be greater than zero", c.MaxFrameBytes)
 	}
 	if c.BufioSize <= 0 {
-		return fmt.Errorf("bytes: invalid option: WithBufioSize(%d): must be greater than zero", c.BufioSize)
+		return fmt.Errorf("deku: invalid option: WithBufioSize(%d): must be greater than zero", c.BufioSize)
 	}
 	return nil
 }

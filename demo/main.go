@@ -4,7 +4,7 @@ import (
 	"encoding/hex"
 	"fmt"
 
-	"github.com/teafull/bytes"
+	"github.com/teafull/deku"
 )
 
 func main() {
@@ -27,7 +27,7 @@ func main() {
 		Length:  16,
 	}
 
-	data, err := bytes.Marshal(pkt)
+	data, err := deku.Marshal(pkt)
 	if err != nil {
 		panic(err)
 	}
@@ -35,7 +35,7 @@ func main() {
 	fmt.Printf("   序列化: %s\n", hex.EncodeToString(data))
 
 	var decoded Packet
-	_, err = bytes.Unmarshal(data, &decoded)
+	_, err = deku.Unmarshal(data, &decoded)
 	if err != nil {
 		panic(err)
 	}
@@ -58,7 +58,7 @@ func main() {
 		Value:    42,
 	}
 
-	data, err = bytes.Marshal(bf)
+	data, err = deku.Marshal(bf)
 	if err != nil {
 		panic(err)
 	}
@@ -66,7 +66,7 @@ func main() {
 	fmt.Printf("   序列化: %s\n", hex.EncodeToString(data))
 
 	var decodedBf BitFields
-	_, err = bytes.Unmarshal(data, &decodedBf)
+	_, err = deku.Unmarshal(data, &decodedBf)
 	if err != nil {
 		panic(err)
 	}
@@ -88,7 +88,7 @@ func main() {
 		Option:    42,
 		Payload:   100,
 	}
-	data1, _ := bytes.Marshal(cp1)
+	data1, _ := deku.Marshal(cp1)
 	fmt.Printf("   带选项: %s\n", hex.EncodeToString(data1))
 
 	cp2 := ConditionalPacket{
@@ -96,7 +96,7 @@ func main() {
 		Reserved:  0,
 		Payload:   100,
 	}
-	data2, _ := bytes.Marshal(cp2)
+	data2, _ := deku.Marshal(cp2)
 	fmt.Printf("   不带选项: %s\n", hex.EncodeToString(data2))
 	fmt.Println()
 
@@ -113,7 +113,7 @@ func main() {
 		Count:  3,
 		Values: []uint16{0x1234, 0x5678, 0x9abc},
 	}
-	data, err = bytes.Marshal(da)
+	data, err = deku.Marshal(da)
 	if err != nil {
 		panic(err)
 	}
@@ -121,7 +121,7 @@ func main() {
 	fmt.Printf("   序列化: %s\n", hex.EncodeToString(data))
 
 	var decodedDa DynamicArray
-	_, err = bytes.Unmarshal(data, &decodedDa)
+	_, err = deku.Unmarshal(data, &decodedDa)
 	if err != nil {
 		panic(err)
 	}
@@ -147,7 +147,7 @@ func main() {
 		},
 		Length: 100,
 	}
-	data, err = bytes.Marshal(o)
+	data, err = deku.Marshal(o)
 	if err != nil {
 		panic(err)
 	}
@@ -155,7 +155,7 @@ func main() {
 	fmt.Printf("   序列化: %s\n", hex.EncodeToString(data))
 
 	var decodedO Outer
-	_, err = bytes.Unmarshal(data, &decodedO)
+	_, err = deku.Unmarshal(data, &decodedO)
 	if err != nil {
 		panic(err)
 	}
@@ -174,7 +174,7 @@ func main() {
 		Type:   1,
 		Length: 100,
 	}
-	data, err = bytes.Marshal(pp)
+	data, err = deku.Marshal(pp)
 	if err != nil {
 		panic(err)
 	}
@@ -182,7 +182,7 @@ func main() {
 	fmt.Printf("   序列化: %s\n", hex.EncodeToString(data))
 
 	var decodedPp PaddedPacket
-	_, err = bytes.Unmarshal(data, &decodedPp)
+	_, err = deku.Unmarshal(data, &decodedPp)
 	if err != nil {
 		panic(err)
 	}
