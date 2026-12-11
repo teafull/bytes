@@ -17,13 +17,14 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: ${{ matrix.go-version }}
-          cache: true
+          # 本仓库当前零依赖（无 go.sum），依赖缓存不可用；将来引入依赖时再打开
+          cache: false
 
       - name: Check gofmt (non-test source files)
         # 测试文件的格式修正在另一个 PR 里统一处理（当前 benchmark_test.go 存在遗留格式问题）
