@@ -5,11 +5,16 @@ import (
 )
 
 // BitStreamWriter 位流写入器
+//
+// Deprecated: 内部已不用，待公开面终稿清单处置，计划 v1.1/④ 移除。
 type BitStreamWriter struct {
 	data   []byte
 	bitPos uint
 }
 
+// NewBitStreamWriter 创建位流写入器。
+//
+// Deprecated: 内部已不用，待公开面终稿清单处置，计划 v1.1/④ 移除。
 func NewBitStreamWriter() *BitStreamWriter {
 	bw := &BitStreamWriter{}
 	bw.init()

@@ -44,6 +44,8 @@ func (bo ByteOrder) String() string {
 }
 
 // FieldOptions 表示字段的选项
+//
+// Deprecated: 内部已不用，待公开面终稿清单处置，计划 v1.1/④ 移除。
 type FieldOptions struct {
 	Endian    ByteOrder // 字节序
 	Bits      int       // 位宽
@@ -59,6 +61,8 @@ type FieldOptions struct {
 }
 
 // BitReader 位读取器接口
+//
+// Deprecated: 内部已不用，待公开面终稿清单处置，计划 v1.1/④ 移除。
 type BitReader interface {
 	ReadBits(n uint) (uint64, error)
 	ReadByte() (byte, error)
@@ -68,6 +72,8 @@ type BitReader interface {
 }
 
 // BitWriter 位写入器接口
+//
+// Deprecated: 内部已不用，待公开面终稿清单处置，计划 v1.1/④ 移除。
 type BitWriter interface {
 	WriteBits(n uint, value uint64) error
 	WriteByte(b byte) error
@@ -76,6 +82,8 @@ type BitWriter interface {
 }
 
 // BinaryReader 二进制读取器
+//
+// Deprecated: 内部已不用，待公开面终稿清单处置，计划 v1.1/④ 移除。
 type BinaryReader struct {
 	br  *BitStreamReader
 	pos int
@@ -83,6 +91,9 @@ type BinaryReader struct {
 	buf []byte
 }
 
+// NewBinaryReader 创建二进制读取器。
+//
+// Deprecated: 内部已不用，待公开面终稿清单处置，计划 v1.1/④ 移除。
 func NewBinaryReader(br *BitStreamReader, bo ByteOrder) *BinaryReader {
 	return &BinaryReader{
 		br: br,
@@ -161,12 +172,17 @@ func (br *BinaryReader) Position() int {
 }
 
 // BinaryWriter 二进制写入器
+//
+// Deprecated: 内部已不用，待公开面终稿清单处置，计划 v1.1/④ 移除。
 type BinaryWriter struct {
 	bw  *BitStreamWriter
 	bo  binary.ByteOrder
 	buf []byte
 }
 
+// NewBinaryWriter 创建二进制写入器。
+//
+// Deprecated: 内部已不用，待公开面终稿清单处置，计划 v1.1/④ 移除。
 func NewBinaryWriter(bw *BitStreamWriter, bo ByteOrder) *BinaryWriter {
 	return &BinaryWriter{
 		bw: bw,
