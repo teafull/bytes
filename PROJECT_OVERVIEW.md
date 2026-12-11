@@ -1,217 +1,60 @@
-# 项目概览
+# deku 架构说明
 
-## 项目名称
-Bytes - Go 语言二进制流序列化/反序列化库
+本文档面向维护者与贡献者，说明 `deku` 的内部架构分层与后续路线图。对外 API、tag 语法、错误模型与迁移说明请直接查阅 [`README.md`](README.md)。
 
-## 项目描述
-这是一个类似 Rust deku 库的 Go 语言实现，用于 TCP/UDP 字节流协议的解析和序列化。通过 struct tag 描述二进制格式，支持位级操作、条件字段、动态数组等高级特性。
+## 内部结构
 
-## 核心功能
-
-### 1. 基本数据类型支持
-- 整数：uint8, uint16, uint32, uint64, int8, int16, int32, int64
-- 布尔：bool
-- 数组：[N]T
-- 切片：[]T
-- 结构体：支持嵌套结构体
-- 字符串：string（固定长度和 C 字符串）
-
-### 2. 字节序支持
-- 大端序 (BigEndian)
-- 小端序 (LittleEndian)
-- 本机字节序 (NativeEndian)
-
-### 3. 位级操作
-- 支持 1-64 位的位字段
-- 自动位对齐和填充
-
-### 4. 高级特性
-- 条件字段：基于其他字段值决定是否解析/序列化
-- 动态数组：支持表达式定义数组长度
-- 字段填充：自动填充指定字节数
-- 自定义序列化：实现 MarshalBinary/UnmarshalBinary 接口
-
-## 项目结构
-
-```
-bytes/
-├── bit_reader.go      # 位读取器实现
-├── bit_writer.go      # 位写入器实现
-├── types.go           # 核心类型定义
-├── tags.go            # struct tag 解析
-├── marshal.go         # 序列化实现
-├── unmarshal.go       # 反序列化实现
-├── evaluator.go       # 条件表达式求值
-├── example_test.go    # 测试用例
-├── examples.go        # 使用示例
-├── demo/              # 演示程序
-│   └── main.go
-├── go.mod             # Go 模块定义
-├── README.md          # 项目文档
-└── .gitignore         # Git 忽略文件
+```text
+.
+├── internal/
+│   ├── tag/tag.go        # deku struct tag 解析与静态合法性校验
+│   └── plan/
+│       ├── plan.go       # 类型计划（Plan）构建与结构体/字段元数据
+│       └── expr.go       # cond= / count= 表达式解析与求值
+├── plan.go               # 类型计划缓存（sync.Map）与闭包内核编排
+├── encode.go             # 编码闭包内核（位写入、字节序、定长/动态切片、自定义类型）
+├── decode.go             # 解码闭包内核（位读取、源抽象、边界与上限校验）
+├── marshal.go            # Marshal / MarshalAppend 与 Validate / ValidateFor 入口
+├── unmarshal.go          # Unmarshal / UnmarshalBits 入口
+├── decoder.go            # 流式 Decoder（Decode / DecodeFrame / Buffered / Offset）
+├── encoder.go            # 流式 Encoder（整帧缓冲写出 / Reset）
+├── codec.go              # 底层位/字节缓冲与 source 分层实现
+├── options.go            # per-call Option（不进计划缓存）
+├── errors.go             # FieldError / ConfigError 与哨兵错误
+├── limits.go             # 进程级默认上限（v1.1 起 Deprecated）
+├── types.go              # ByteOrder / CustomMarshaler / CustomUnmarshaler / ValidateMode
+└── doc.go                # 包文档
 ```
 
-## API 设计
+### 1. `internal/tag`：标签解析
+- 解析结构体字段（含空白字段 `_ struct{}` 的结构体级 `endian`）上的 `deku:"..."` 标签。
+- 在解析阶段拒绝未知 key、非法取值以及字段级 `bits=` 与 `endian=` 同现等静态冲突，统一产出可转为 `*ConfigError` 的错误信息。
 
-### 核心函数
-```go
-// 序列化
-func Marshal(v interface{}) ([]byte, error)
+### 2. `internal/plan` 与 `plan.go`：类型计划与缓存
+- **类型计划**：为每个 `reflect.Type` 一次性编译字段顺序、位宽、字节序继承（字段级 > 结构体级 > 运行时 `WithEndian`）、`cond=`/`count=` 表达式 AST、自定义接口检查以及元素类型递归校验。
+- **`sync.Map` 永久缓存**：计划按 `reflect.Type` 缓存在全局 `sync.Map` 中，读路径无锁、零分配；结构体定义错误（`*ConfigError`）在首次建计划或显式调用 `Validate` / `ValidateFor` 时暴露。
+- **策略不进计划**：`WithEndian`、`WithMaxElements`、`WithMaxDepth`、`WithMaxFrameBytes`、`WithDisallowTrailing` 等 per-call `Option` 仅在调用期传入执行上下文，不作为缓存 key，避免缓存膨胀。
 
-// 反序列化
-func Unmarshal(data []byte, v interface{}) (int, error)
-```
+### 3. 闭包内核与三入口共用
+- `encode.go` / `decode.go` 为每个字段生成闭包编解码步骤，热路径避免重复解析 tag 与反射元数据查询。
+- 三个解码入口（`Unmarshal`、`Decoder.Decode`、`Decoder.DecodeFrame`）共用同一套解码闭包内核，仅在输入源（`source`）边界语义与末尾无长度声明字段的策略上区分：
+  - `Unmarshal` / `UnmarshalBits`：基于内存切片的有界 `source`。
+  - `Decoder.Decode`：基于 `*bufio.Reader` 的无界流 `source`，禁止末尾无长度声明的切片或自定义类型，区分新帧起点 EOF 与帧中 EOF。
+  - `Decoder.DecodeFrame`：先读外部长度前缀（`FramePrefix`），再构造有界帧体 `source` 交由同一内核解码。
+- `Marshal`、`MarshalAppend` 与 `Encoder.Encode` 共用编码闭包内核；`Encoder` 将整帧编码进内部缓冲后一次 `Write`，保证绝不写半帧。
 
-### Struct Tag 语法
-```
-deku:"key1=value1,key2=value2,..."
-```
+## 路线图
 
-### 支持的 Tag
-| Tag | 说明 | 示例 |
-|-----|------|------|
-| endian | 字节序 | `endian=big` |
-| bits | 位宽 | `bits=4` |
-| bytes | 字节宽度 | `bytes=8` |
-| cond | 条件字段 | `cond=HasFlag` |
-| count | 数组长度 | `count=Length` |
-| skip | 跳过字段 | `skip=true` |
-| pad | 填充字节 | `pad=3` |
+### v1.1
+- **推模式流式解码**：`Feed([]byte)` / `ErrNeedMore`，适配事件驱动与非阻塞 I/O。
+- **流式 `BitCodec`**：支持跨自定义边界的流式位级编解码扩展。
+- **可选指针字段 `*T`**：配合 `cond=` 或显式存在标记支持可选字段。
+- **更丰富的表达式**：字段间比较与算术表达式（突破当前仅与字面量比较的限制）。
+- **LSB 位序**：在现有 MSB-first 位域之外提供可选 LSB-first 位序。
+- 正式标记 `SetLimits` / `GetLimits` / `Limits` / `DefaultLimits` 为 Deprecated（已在文档与注释中提示迁移至 `WithMaxElements` / `WithMaxDepth`）。
 
-## 测试覆盖
-
-### 测试用例
-1. **TestBasicMarshalUnmarshal** - 基本序列化/反序列化
-2. **TestConditionalField** - 条件字段测试
-3. **TestByteArray** - 字节数组测试
-4. **TestByteSlice** - 字节切片测试
-5. **TestNestedStruct** - 嵌套结构体测试
-6. **TestStringField** - 字符串字段测试
-7. **TestPadding** - 字段填充测试
-8. **TestCustomMarshaler** - 自定义序列化测试
-
-### 测试结果
-- ✅ 所有测试通过（8个测试用例）
-- ✅ 代码覆盖率：48.0%
-- ✅ 演示程序运行正常
-- ✅ 无编译错误
-- ✅ 基准测试完成（21个基准测试）
-
-### 基准测试性能
-
-测试环境：Apple M2 Pro (arm64), Go 1.21
-
-**序列化性能**：
-- 小型数据包（5字节）：560.7 ns/op，~1.78M ops/sec
-- 中型数据包（10字节）：1196 ns/op，~836K ops/sec
-- 大型数据包（148字节）：2390 ns/op，~418K ops/sec
-
-**反序列化性能**：
-- 小型数据包（5字节）：591.7 ns/op，~1.69M ops/sec
-- 中型数据包（10字节）：1251 ns/op，~799K ops/sec
-- 大型数据包（148字节）：2612 ns/op，~383K ops/sec
-
-**位操作性能**：
-- 位写入：20.91 ns/op，~47.8M ops/sec，0分配
-- 位读取：15.64 ns/op，~63.9M ops/sec，0分配
-
-**内存分配**：
-- 小型数据包：362 B/op，13 allocs/op（序列化）
-- 大型数据包：976 B/op，26 allocs/op（序列化）
-
-详细的基准测试报告请查看 [BENCHMARK_REPORT.md](BENCHMARK_REPORT.md)
-
-## 使用示例
-
-### 基本使用
-```go
-type Packet struct {
-    Magic   uint16 `deku:"endian=big"`
-    Version uint8  `deku:"bits=4"`
-    Type    uint8  `deku:"bits=4"`
-    Length  uint16 `deku:"endian=big"`
-}
-
-// 序列化
-data, _ := deku.Marshal(packet)
-
-// 反序列化
-deku.Unmarshal(data, &packet)
-```
-
-### 条件字段
-```go
-type Packet struct {
-    HasOption bool  `deku:"bits=1"`
-    Reserved  uint8 `deku:"bits=7"`
-    Option    uint8 `deku:"cond=HasOption"`  // 仅当 HasOption=true 时存在
-    Payload   uint16 `deku:"endian=big"`
-}
-```
-
-### 动态数组
-```go
-type Packet struct {
-    Type   uint8
-    Count  uint8
-    Values []uint16 `deku:"count=Count,endian=big"`
-}
-```
-
-## 技术实现
-
-### 1. 位流处理
-- 使用 BitStreamReader/BitStreamWriter 处理位级操作
-- 自动处理字节边界对齐
-
-### 2. 反射机制
-- 使用 reflect 包动态处理结构体字段
-- 支持自定义类型的序列化
-
-### 3. 表达式求值
-- 实现简单的条件表达式求值器
-- 支持比较运算符和算术表达式
-
-## 性能特点
-
-- 使用位级操作，避免不必要的字节拷贝
-- 零分配的字节切片操作
-- 高效的反射缓存
-
-## 应用场景
-
-1. 网络协议解析
-2. 二进制文件格式处理
-3. 通信协议实现
-4. 数据序列化
-
-## 与 deku 库的对比
-
-| 特性 | deku (Rust) | bytes (Go) |
-|------|-------------|------------|
-| 位级操作 | ✓ | ✓ |
-| 条件字段 | ✓ | ✓ |
-| 动态数组 | ✓ | ✓ |
-| 自定义序列化 | ✓ | ✓ |
-| 字节序支持 | ✓ | ✓ |
-| 类型安全 | 编译时 | 运行时 |
-| 零拷贝 | ✓ | 部分 |
-
-## 未来改进方向
-
-1. 提高代码覆盖率
-2. 优化性能，减少反射开销
-3. 支持更多数据类型（浮点数等）
-4. 添加更多测试用例
-5. 实现更复杂的表达式求值
-6. 支持结构体标签继承
-7. 添加代码生成工具
-
-## 依赖
-
-- Go 1.21+
-- 标准库：reflect, binary, encoding, fmt, io, regexp, strconv, strings
-
-## 许可证
-
-MIT License
+### v2
+- **`bytes-gen` 代码生成**：在反射+闭包内核成为瓶颈的场景下提供静态代码生成（触发门槛：吞吐或分配敏感的协议热路径，且 tag 语义已在 v1 稳定）。
+- **零拷贝 opt-in**：显式开启的切片视图模式（明确生命周期约束，默认仍保持安全拷贝）。
+- **跨结构体 `..` 引用**：允许嵌套结构体中的 `cond=`/`count=` 引用父结构体字段。
+- **switch / union 变体**：基于判别字段选择不同结构体变体。
