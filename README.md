@@ -1,17 +1,8 @@
-# Bytes - Go 二进制流序列化/反序列化库
+# deku
 
-类似 Rust deku 库的 Go 语言实现，用于 TCP/UDP 字节流协议的解析和序列化。
+声明式的 Go 二进制协议编解码库：通过结构体字段上的 `deku:"..."` 标签描述位域、字节序、条件字段、动态长度与填充，支持内存编解码与流式 `io.Reader` / `io.Writer` 编解码，并在计划期提前校验结构体定义。
 
-## 特性
-
-- 使用 struct tag 描述二进制格式
-- 支持大端序和小端序
-- 支持位级操作
-- 支持条件字段
-- 支持数组、切片
-- 支持嵌套结构体
-- 支持自定义序列化/反序列化
-- 支持字段填充
+> **版本状态**：当前为 v1 形态（尚未打 tag）。模块路径与包名已定为 `github.com/teafull/deku`（`package deku`），**打 tag 前需完成 GitHub 仓库改名**（`teafull/bytes` → `teafull/deku`）。
 
 ## 安装
 
@@ -19,384 +10,242 @@
 go get github.com/teafull/deku
 ```
 
+要求 Go 1.21+，零第三方依赖。
+
 ## 快速开始
 
-### 基本使用
+与 [`examples_test.go`](examples_test.go) 中的 `ExampleMarshal` / `ExampleUnmarshal` 一致，可直接通过 `go test -run Example -v` 运行：
 
 ```go
 package main
 
 import (
-    "fmt"
-    "github.com/teafull/deku"
+	"encoding/hex"
+	"fmt"
+
+	"github.com/teafull/deku"
 )
 
-type PacketHeader struct {
-    Magic   uint16 `deku:"endian=big"`
-    Version uint8  `deku:"bits=4"`
-    Type    uint8  `deku:"bits=4"`
-    Length  uint16 `deku:"endian=big"`
+type Header struct {
+	Magic   uint16 `deku:"endian=big"`
+	Version uint8  `deku:"bits=4"`
+	Type    uint8  `deku:"bits=4"`
+	Length  uint16 `deku:"endian=big"`
 }
 
 func main() {
-    // 序列化
-    header := PacketHeader{
-        Magic:   0x1234,
-        Version: 1,
-        Type:    2,
-        Length:  16,
-    }
-    data, err := deku.Marshal(header)
-    if err != nil {
-        panic(err)
-    }
-    fmt.Printf("Serialized: %x\n", data)
+	data, err := deku.Marshal(Header{
+		Magic:   0x1234,
+		Version: 1,
+		Type:    2,
+		Length:  16,
+	})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(hex.EncodeToString(data)) // 1234120010
 
-    // 反序列化
-    var decoded PacketHeader
-    _, err = deku.Unmarshal(data, &decoded)
-    if err != nil {
-        panic(err)
-    }
-    fmt.Printf("Decoded: %+v\n", decoded)
+	var h Header
+	if _, err := deku.Unmarshal(data, &h); err != nil {
+		panic(err)
+	}
+	fmt.Printf("magic=%#x version=%d type=%d len=%d\n", h.Magic, h.Version, h.Type, h.Length)
 }
 ```
-
-### 位字段
-
-```go
-type BitFields struct {
-    Flag1    uint8 `deku:"bits=1"`
-    Flag2    uint8 `deku:"bits=1"`
-    Reserved uint8 `deku:"bits=6"`
-    Value    uint8
-}
-```
-
-### 条件字段
-
-```go
-type ConditionalPacket struct {
-    HasOption bool  `deku:"bits=1"`
-    Reserved  uint8 `deku:"bits=7"`
-    Option    uint8 `deku:"cond=HasOption"`  // 仅当 HasOption 为 true 时存在
-    Payload   uint16 `deku:"endian=big"`
-}
-```
-
-### 动态数组
-
-```go
-type DynamicArray struct {
-    Type   uint8
-    Count  uint8
-    Values []uint16 `deku:"count=Count,endian=big"`
-}
-```
-
-### 嵌套结构体
-
-```go
-type Inner struct {
-    Value1 uint16 `deku:"endian=big"`
-    Value2 uint16 `deku:"endian=big"`
-}
-
-type Outer struct {
-    Header Inner
-    Length uint16 `deku:"endian=big"`
-}
-```
-
-### 自定义序列化
-
-```go
-type CustomField struct {
-    Data []byte
-}
-
-func (c *CustomField) MarshalBinary() ([]byte, error) {
-    // 自定义序列化逻辑
-    return c.Data, nil
-}
-
-func (c *CustomField) UnmarshalBinary(data []byte) error {
-    // 自定义反序列化逻辑
-    c.Data = make([]byte, len(data))
-    copy(c.Data, data)
-    return nil
-}
-```
-
-### 字段填充
-
-```go
-type PaddedPacket struct {
-    Type     uint8
-    Padding  byte `deku:"pad=3"`  // 填充3个字节
-    Length   uint16 `deku:"endian=big"`
-}
-```
-
-## Tag 说明
-
-| Tag | 说明 | 示例 |
-|-----|------|------|
-| `endian` | 字节序，可选值 `big`、`little`、`native` | `deku:"endian=big"` |
-| `bits` | 位宽，用于位字段（1-64位） | `deku:"bits=4"` |
-| `bytes` | 字节宽度 | `deku:"bytes=8"` |
-| `cond` | 条件字段，仅当条件为真时解析 | `deku:"cond=HasFlag"` |
-| `count` | 数组/切片长度，支持表达式 | `deku:"count=Length"` 或 `deku:"count=Length+1"` |
-| `skip` | 跳过字段 | `deku:"skip=true"` |
-| `pad` | 填充字节数 | `deku:"pad=3"` |
-
-## 条件表达式
-
-支持以下格式的条件表达式：
-
-- 布尔字段名：`HasOption`
-- 等于：`Field == 1`
-- 不等于：`Field != 0`
-- 大于：`Field > 5`
-- 小于：`Field < 10`
-- 大于等于：`Field >= 5`
-- 小于等于：`Field <= 10`
-
-## 计数表达式
-
-支持以下格式的计数表达式：
-
-- 字段名：`Count`
-- 字段名加减乘除：`Count + 1`、`Length * 2`
-- 直接数字：`4`
-
-## 支持的类型
-
-- 整数：`uint8`, `uint16`, `uint32`, `uint64`, `int8`, `int16`, `int32`, `int64`
-- 布尔：`bool`
-- 数组：`[N]T`
-- 切片：`[]T`
-- 结构体：嵌套结构体
-- 字符串：`string`（支持固定长度和 C 字符串）
 
 ## API
 
-### Marshal
+### 入口
+| API | 说明 |
+|---|---|
+| `Marshal(v, opts...) ([]byte, error)` | 序列化为字节切片；`v` 可传结构体或指针 |
+| `MarshalAppend(dst, v, opts...) ([]byte, error)` | 追加到 `dst` 末尾，余量足够时零额外分配 |
+| `Unmarshal(data, &v, opts...) (n int, err error)` | 反序列化，返回消耗字节数；输入不足必报错 |
+| `UnmarshalBits(data, &v, opts...) (bits int, err error)` | 同上，返回消耗位数 |
+| `Validate(v) error` | 只校验结构体定义（tag、类型、契约），不编解码 |
+| `ValidateFor(v, mode) error` | 按入口校验；`ValidateStream` 用于 `Decoder.Decode` 的结构体 |
 
-将结构体序列化为字节数组：
+### 流式
+| API | 说明 |
+|---|---|
+| `NewDecoder(r, opts...) *Decoder` / `Decode(&v) error` | 从 `io.Reader` 阻塞读取恰好一个值；半包自动等待 |
+| `DecodeFrame(&v, FramePrefix) error` | 带外部长度前缀的帧 |
+| `Buffered() io.Reader` / `Offset() int64` | 预读字节 / 已消费字节数 |
+| `NewEncoder(w, opts...) *Encoder` / `Encode(v) error` / `Reset(w)` | 整帧编码后一次写出，绝不写半帧 |
+
+### 选项
+`WithEndian` · `WithMaxElements` · `WithMaxDepth` · `WithMaxFrameBytes` · `WithDisallowTrailing` · `WithBufioSize`
+
+### 错误
+`FieldError` · `ConfigError` · `ErrCountMismatch` · `ErrLengthMismatch` · `ErrTrailingBytes` · `ErrTooManyElements` · `ErrTooDeep` · `ErrFrameTooLarge` · `ErrValueOutOfRange` · `ErrSliceNil`
+
+### 其他
+`ByteOrder`（`BigEndian` / `LittleEndian` / `NativeEndian`）· `CustomMarshaler` / `CustomUnmarshaler` · `FramePrefix` · `Op`
+
+## Tag 能力
+
+| tag | 作用 | 规则 |
+|---|---|---|
+| `endian=big\|little\|native` | 整字节字段字节序 | 字段级 > 结构体级（空白字段 `_ struct{} \`deku:"endian=..."\``）> `WithEndian`（默认大端）。**位域不受影响，位域一律 MSB-first**；字段级同时写 `bits=` 与 `endian=` → `ConfigError` |
+| `bits=N` | 位域宽度 | 仅整数与 bool；不得超过类型位宽；值放不下 → `ErrValueOutOfRange`。bool 未标 `bits` 按 1 字节 |
+| `bytes=N` | 定长字节数 | `[]byte` / 字符串 / `[N]byte`；长度必须精确匹配 |
+| `cond=表达式` | 条件字段 | 只引用同一结构体的 bool / 整数字段；`== != > >= < <=` 与字面量比较 |
+| `count=表达式` | 切片长度 | 只引用同一结构体的整数字段；`+ - * /` 与字面量；编码时必须与实际元素数一致 |
+| `skip=true` | 跳过字段 | 不参与编解码，不占字节 |
+| `pad=N` | 填充 N 字节 | |
+
+规则（非 tag）：顶层只接受 struct / `*struct`；非末尾的切片/字符串字段必须声明 `count=` 或 `bytes=`；C 字符串必须以 NUL 结束；不支持的字段类型（含指针、map、chan、func，以及它们的切片/数组元素）在计划期报 `ConfigError`。
+
+> 注：不支持 `default` tag，解析器会返回 `*ConfigError`。
+
+## 错误与诊断
+
+编解码错误统一使用 `*FieldError`（支持 `Unwrap()`），结构体/tag 配置错误在计划期返回 `*ConfigError`：
 
 ```go
-func Marshal(v interface{}) ([]byte, error)
+var fe *deku.FieldError
+if errors.As(err, &fe) {
+	if fe.Path == "" {
+		// 帧级/根级错误（如顶层校验、帧超限、尾部多余字节）
+	}
+	fmt.Printf("op=%s path=%q byte=%d bit=%d err=%v\n", fe.Op, fe.Path, fe.ByteOffset, fe.BitOffset, fe.Err)
+}
+
+var ce *deku.ConfigError
+if errors.As(err, &ce) {
+	fmt.Printf("type=%s field=%s msg=%s\n", ce.Type, ce.Field, ce.Msg)
+}
+
+if errors.Is(err, io.ErrUnexpectedEOF) {
+	// 输入在帧中途被截断
+}
 ```
 
-### Unmarshal
+- **帧级/根级错误的 `FieldError.Path` 为空字符串**（`""`）：`<root>` 只出现在 `fe.Error()` 的格式化输出里，调用方应使用 `fe.Path == ""` 判断根级错误，而非与 `"<root>"` 做字符串比较。
+- **计划期错误报告字段名、不含元素下标**：`Validate` / `ValidateFor` 以及首次构建类型计划时，尚未读取任何运行时元素，因此 `ConfigError.Field` 仅报告字段名（不含如 `Ptrs[0]` 之类的元素下标）——这是将类型与 tag 错误提前到计划期暴露的代价。
 
-从字节数组反序列化到结构体：
+## 流式用法与语义
+
+`NewDecoder` / `NewEncoder` 用于 `io.Reader` / `io.Writer` 上的阻塞拉模式流式编解码（与 `examples_test.go` 中的 `ExampleDecoder` 一致）：
 
 ```go
-func Unmarshal(data []byte, v interface{}) (int, error)
+type Frame struct {
+	Kind uint8
+	Len  uint8
+	Body []byte `deku:"count=Len"`
+}
+
+var buf bytes.Buffer
+enc := deku.NewEncoder(&buf)
+_ = enc.Encode(Frame{Kind: 1, Len: 2, Body: []byte{0xaa, 0xbb}})
+_ = enc.Encode(Frame{Kind: 2, Len: 1, Body: []byte{0xcc}})
+
+dec := deku.NewDecoder(&buf)
+for {
+	var f Frame
+	err := dec.Decode(&f)
+	if err == io.EOF {
+		break // 新帧起点遇到 EOF：正常结束
+	}
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("kind=%d body=%x\n", f.Kind, f.Body)
+}
 ```
 
-返回读取的字节数和错误。
+关键流式语义：
+- **半包阻塞等待**：底层 `io.Reader` 返回部分字节时自动继续读取，直到凑齐完整字段或遇到错误。
+- **EOF 区分**：新帧起点遇到 EOF 返回裸 `io.EOF`；帧中途遇到 EOF 返回 `*FieldError{Err: io.ErrUnexpectedEOF}`。
+- **整帧写出**：`(*Encoder).Encode` 先将整帧编码进内部缓冲，再一次 `Write` 写出，绝不写半帧；`Reset(w)` 可切换底层 writer 并复用缓冲与选项。
+- **带长度前缀帧与协议切换**：`DecodeFrame(&v, FramePrefix{...})` 按外部长度前缀（1/2/4/8 字节，可配 `Endian`/`IncludesSelf`/`MaxBody`）读取有界帧体；`Buffered()` 返回预读未消费字节以便协议切换，`Offset()` 返回已消费的流字节数。
 
-## 测试
+### 三入口语义对照
 
-运行测试：
+| 入口 | 输入边界 | 末尾无长度声明的切片/自定义类型 | 尾部多余字节 | 截断 EOF |
+|---|---|---|---|---|
+| `Decoder.Decode` | 无界流 | **报错**（可用 `ValidateFor(v, ValidateStream)` 提前校验） | 留给下一帧 | 新帧起点 → 裸 `io.EOF`；帧中 → `io.ErrUnexpectedEOF` |
+| `Decoder.DecodeFrame` | 有界帧体（由 `FramePrefix` 界定） | 允许（读取帧体剩余字节） | 默认忽略；`WithDisallowTrailing()` 报 `ErrTrailingBytes` | 帧中 → `io.ErrUnexpectedEOF` |
+| `Unmarshal` / `UnmarshalBits` | 有界字节切片 | 允许（读取输入剩余字节） | 默认忽略（返回消耗量 `n`/`bits`）；`WithDisallowTrailing()` 报 `ErrTrailingBytes` | 永不返回裸 `io.EOF`，一律包 `io.ErrUnexpectedEOF` |
+
+## 限制与并发
+
+- **并发约定**：`Marshal` / `MarshalAppend` / `Unmarshal` / `UnmarshalBits` / `Validate` / `ValidateFor` **并发安全**；`Decoder` / `Encoder` 为**单 goroutine** 使用，内部不加锁。
+- **顶层类型**：只接受 `struct` 或 `*struct`（`Marshal(v)` 与 `Marshal(&v)` 输出一致）。
+- **切片与字符串**：非末尾的切片/字符串字段必须显式声明 `count=` 或 `bytes=`；C 字符串必须以 NUL（`0x00`）结尾；编码 `nil` 切片返回 `ErrSliceNil`。
+- **全局上限（Deprecated）**：`SetLimits` / `GetLimits` / `Limits` / `DefaultLimits` **自 v1.1 起 Deprecated**，仅限进程 `init` 期设置；新代码请使用 per-call 选项 `WithMaxElements` / `WithMaxDepth` / `WithMaxFrameBytes`。
+
+## 基准与覆盖率
+
+> 本节数字由 CI 每次 push 重新产出；下表为当前版本在本机实测结果。
+
+测试环境：`Apple M2 Pro (arm64)`，`Go 1.27.1`，库包语句覆盖率 **93.0%**。
+
+复现命令：
 
 ```bash
-go test -v
+go test -cover .
+go test -bench=. -benchmem -benchtime=500ms .
 ```
 
-查看示例：
+| 基准项 | ns/op | B/op | allocs/op | 说明 |
+|---|---:|---:|---:|---|
+| `BenchmarkTypeInfoCacheHit` | 14.54 | 0 | 0 | 类型计划缓存命中（读路径无锁无分配） |
+| `BenchmarkTypeInfoCacheMiss` | 1505 | 848 | 9 | 首次构建类型计划 |
+| `BenchmarkMarshalAppendSmall` | 74.74 | 0 | 0 | 复用目标切片（零额外分配） |
+| `BenchmarkEncoderSmall` | 50.44 | 0 | 0 | 流式 `Encoder.Encode` |
+| `BenchmarkDecoderSmall` | 69.78 | 0 | 0 | 流式 `Decoder.Decode` |
+| `BenchmarkDecoderFrameSmall` | 86.43 | 0 | 0 | 流式 `Decoder.DecodeFrame` |
+| `BenchmarkMarshalSmall` | 268.6 | 72 | 2 | 小型结构体序列化 |
+| `BenchmarkMarshalMedium` | 126.8 | 80 | 2 | 中型结构体序列化 |
+| `BenchmarkMarshalLarge` | 566.3 | 320 | 2 | 大型结构体序列化 |
+| `BenchmarkMarshalBitField` | 109.3 | 80 | 2 | 位域结构体序列化 |
+| `BenchmarkMarshalDynamicArray` | 164.3 | 96 | 2 | 动态切片序列化 |
+| `BenchmarkUnmarshalSmall` | 82.15 | 8 | 1 | 小型结构体反序列化 |
+| `BenchmarkUnmarshalMedium` | 127.9 | 16 | 1 | 中型结构体反序列化 |
+| `BenchmarkUnmarshalLarge` | 171.8 | 160 | 1 | 大型结构体反序列化 |
+| `BenchmarkUnmarshalBitField` | 104.1 | 16 | 1 | 位域结构体反序列化 |
+| `BenchmarkUnmarshalDynamicArray` | 196.8 | 80 | 3 | 动态切片反序列化 |
+| `BenchmarkMarshalSmallParallel` | 53.53 | 64 | 1 | 并发 `Marshal` |
+| `BenchmarkUnmarshalSmallParallel` | 26.04 | 0 | 0 | 并发 `Unmarshal` |
+| `BenchmarkMarshalAppendSmallParallel` | 15.84 | 0 | 0 | 并发 `MarshalAppend` |
 
-```bash
-go test -run Example -v
-```
+## 从 teafull/bytes 迁移
 
-## 性能
+- import 路径改为 `github.com/teafull/deku`，包名 `deku`，不再需要与标准库 `bytes` 区分的别名。
+- `NewBitStreamReader(data)` + 手工逐字段读 → `Unmarshal(data, &v)` 或 `NewDecoder(r).Decode(&v)`，格式用 `deku` tag 描述；确实需要裸位运算的场景用标准库 `bytes.Reader` + `encoding/binary`，或给自定义类型实现 `encoding.BinaryMarshaler`/`UnmarshalBinary` 并用 `bytes=N` 限定长度。
+- `NewBinaryWriter(bw, LittleEndian)` → `Marshal(v, WithEndian(LittleEndian))` 或 `NewEncoder(w, WithEndian(LittleEndian)).Encode(v)`。
+- `ParseFieldTags(field)` → `Validate(v)` / `ValidateFor(v, ValidateStream)`，返回 `*ConfigError`；tag 语法以本文 tag 表为准。
+- 行为变化见"破坏性变更"一节：截断必报错、count 双向校验、长度上限、bool 默认 1 字节、非末尾切片必须声明长度、嵌套 cond/count 语义等；`ErrSliceNil` 不变。
 
-本库使用位级操作和反射，适合处理网络协议等二进制数据。对于性能敏感的场景，建议使用自定义序列化。
+## 破坏性变更
 
-### 基准测试结果
+> v1 尚未发布，升级前按以下 15 条清单评估即可。
 
-测试环境：
-- OS: macOS (Darwin)
-- CPU: Apple M2 Pro (arm64)
-- Go: 1.21
-- 测试时间: 3s
+| # | 变更项 | 说明 |
+|---:|---|---|
+| 1 | module 与包名 | `github.com/teafull/bytes` → `github.com/teafull/deku`，package `bytes` → `deku`（不再需要 import 别名） |
+| 2 | 截断输入与 C 字符串 | 截断输入必报错（`io.ErrUnexpectedEOF`），不再补零或静默成功；C 字符串缺 NUL 必报错 |
+| 3 | `count=` 与上限校验 | `count=` 与实际元素数双向校验；集合长度与嵌套深度有上限（先校验后分配） |
+| 4 | `bits=` 校验 | `bits=` 超过类型位宽、或值放不进位宽 → 报错 |
+| 5 | `bytes=N` 精确匹配 | `bytes=N` 定长字段长度必须精确匹配 |
+| 6 | 嵌套结构体表达式 | 嵌套结构体内的 `cond=`/`count=` 可用（引用本结构体字段）；跨结构体引用报错 |
+| 7 | 自定义类型与顶层传值 | 自定义类型字段必须带 `bytes=N` 或位于结构体末尾；`Marshal(v)` 与 `Marshal(&v)` 输出一致 |
+| 8 | `endian=native` | 按运行时字节序判断 |
+| 9 | `bool` 默认宽度 | `bool` 未标 `bits` 按 1 字节（原来按 1 位） |
+| 10 | 非末尾切片/字符串 | 非末尾的切片/字符串字段必须显式声明 `count=`/`bytes=` |
+| 11 | `bits` 与 `endian` 互斥 | 字段级 `bits` 与 `endian` 同现 → `ConfigError` |
+| 12 | 不支持的字段类型 | 不支持的字段类型在计划期报 `ConfigError` |
+| 13 | 错误类型化 | 统一为 `*FieldError` / `*ConfigError` + 哨兵错误 |
+| 14 | 移除 `default` tag | `default` tag 不再支持 |
+| 15 | `Unmarshal` 返回值 | `Unmarshal` 返回的 `n` 按字节向上取整（位精确值用 `UnmarshalBits`） |
 
-#### 序列化性能
+**新增能力**：流式 `Decoder` / `Encoder` / `DecodeFrame`、per-call `Option`、`MarshalAppend`、`Validate` / `ValidateFor`、`UnmarshalBits`、`float32` / `float64`、结构体级 `endian`、哨兵错误。
 
-| 测试 | ns/op | B/op | allocs/op |
-|------|-------|------|-----------|
-| Small Packet (5 bytes) | 560.7 | 362 | 13 |
-| Medium Packet (10 bytes) | 1196 | 565 | 22 |
-| Large Packet (148 bytes) | 2390 | 976 | 26 |
-| Bit Field (4 bytes) | 818.8 | 464 | 15 |
-| Dynamic Array (22 bytes) | 474.6 | 308 | 16 |
-| Nested Struct (6 bytes) | 609.8 | 368 | 15 |
-| Conditional (4 bytes) | 618.0 | 360 | 12 |
+## 架构与路线图
 
-#### 反序列化性能
-
-| 测试 | ns/op | B/op | allocs/op |
-|------|-------|------|-----------|
-| Small Packet (5 bytes) | 591.7 | 314 | 13 |
-| Medium Packet (10 bytes) | 1251 | 517 | 22 |
-| Large Packet (148 bytes) | 2612 | 672 | 25 |
-| Bit Field (4 bytes) | 848.2 | 416 | 15 |
-| Dynamic Array (22 bytes) | 665.9 | 308 | 18 |
-| Nested Struct (6 bytes) | 644.5 | 320 | 15 |
-| Conditional (4 bytes) | 651.0 | 312 | 12 |
-
-#### 往返性能 (Marshal + Unmarshal)
-
-| 测试 | ns/op | B/op | allocs/op |
-|------|-------|------|-----------|
-| Small Packet | 1170 | 677 | 26 |
-| Medium Packet | 2489 | 1082 | 44 |
-| Large Packet | 4977 | 1648 | 51 |
-
-### 性能分析
-
-1. **序列化性能**
-   - 小型数据包（5字节）：~560 ns/op，适合高频场景
-   - 大型数据包（148字节）：~2.4 μs/op，包含128字节数组
-   - 位字段操作额外开销：~818 ns/op
-
-2. **反序列化性能**
-   - 小型数据包（5字节）：~590 ns/op
-   - 大型数据包（148字节）：~2.6 μs/op
-   - 与序列化性能基本一致
-
-3. **内存分配**
-   - 小型数据包：~360 B/op，13次分配
-   - 大型数据包：~976 B/op，26次分配
-
-### 运行基准测试
-
-运行所有基准测试：
-
-```bash
-go test -bench=. -benchmem
-```
-
-运行特定基准测试：
-
-```bash
-go test -bench=BenchmarkMarshal -benchmem
-```
-
-运行基准测试并显示内存分配详情：
-
-```bash
-go test -bench=. -benchmem -benchtime=5s
-```
-
-### 性能优化建议
-
-1. **减少反射开销**
-   - 对于热点路径，考虑使用代码生成
-   - 缓存反射类型信息
-
-2. **内存分配优化**
-   - 重用字节缓冲区
-   - 使用对象池减少分配
-
-3. **位操作优化**
-   - 批量处理位操作
-   - 减少对齐操作
+内部实现分层与 v1.1 / v2 路线图见 [`PROJECT_OVERVIEW.md`](PROJECT_OVERVIEW.md)。
 
 ## 许可证
 
 MIT License
-
-
-## 📦 项目成果
-
-### 核心功能实现
-
-✅ **基础数据类型支持**
-- 整数类型：uint8/16/32/64, int8/16/32/64
-- 布尔类型：bool
-- 数组和切片
-- 嵌套结构体
-- 字符串类型
-
-✅ **高级特性**
-- 位级操作（1-64位）
-- 字节序控制（大端序/小端序/本机字节序）
-- 条件字段（基于其他字段值）
-- 动态数组（支持表达式定义长度）
-- 字段填充（自动对齐）
-- 自定义序列化（实现接口）
-
-✅ **Struct Tag 支持**
-```go
-deku:"endian=big"      // 字节序
-deku:"bits=4"          // 位宽
-deku:"cond=HasFlag"    // 条件字段
-deku:"count=Length"    // 数组长度
-deku:"pad=3"           // 填充字节
-```
-
-### 项目文件结构
-
-```
-bytes/
-├── bit_reader.go      # 位读取器
-├── bit_writer.go      # 位写入器
-├── types.go           # 核心类型定义
-├── tags.go            # Tag 解析器
-├── marshal.go         # 序列化实现
-├── unmarshal.go       # 反序列化实现
-├── evaluator.go       # 条件表达式求值
-├── example_test.go    # 测试用例（8个）
-├── examples.go        # 使用示例
-├── demo/main.go       # 演示程序
-├── README.md          # 完整文档
-├── PROJECT_OVERVIEW.md # 项目概览
-└── go.mod             # Go 模块
-```
-
-### 测试结果
-
-- ✅ 所有测试通过（8个测试用例）
-- ✅ 代码覆盖率：48.0%
-- ✅ 演示程序运行正常
-- ✅ 无编译错误
-
-### 使用示例
-
-```go
-type Packet struct {
-    Magic   uint16 `deku:"endian=big"`
-    Version uint8  `deku:"bits=4"`
-    Type    uint8  `deku:"bits=4"`
-    Length  uint16 `deku:"endian=big"`
-}
-
-// 序列化
-data, _ := deku.Marshal(packet)
-
-// 反序列化
-deku.Unmarshal(data, &packet)
-```
-
-### 与 deku 库对比
-
-| 特性 | deku (Rust) | bytes (Go) | 状态 |
-|------|-------------|------------|------|
-| 位级操作 | ✓ | ✓ | ✅ |
-| 条件字段 | ✓ | ✓ | ✅ |
-| 动态数组 | ✓ | ✓ | ✅ |
-| 自定义序列化 | ✓ | ✓ | ✅ |
-| 字节序支持 | ✓ | ✓ | ✅ |
-| 嵌套结构体 | ✓ | ✓ | ✅ |
-
-### 适用场景
-
-1. TCP/UDP 网络协议解析
-2. 二进制文件格式处理
-3. 通信协议实现
-4. 数据序列化与反序列化
