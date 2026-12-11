@@ -1374,12 +1374,12 @@ func TestPointerFieldIsRejectedWithClearMessage(t *testing.T) {
 	if !strings.Contains(err.Error(), "v1.1") {
 		t.Errorf("error %v does not mention the v1.1 plan", err)
 	}
-	var fe *FieldError
-	if !errors.As(err, &fe) {
-		t.Fatalf("error %v is not a *FieldError", err)
+	var ce *ConfigError
+	if !errors.As(err, &ce) {
+		t.Fatalf("error %v is not a *ConfigError", err)
 	}
-	if fe.Path != "Ptr" {
-		t.Errorf("FieldError.Path = %q, want %q", fe.Path, "Ptr")
+	if ce.Field != "Ptr" {
+		t.Errorf("ConfigError.Field = %q, want %q", ce.Field, "Ptr")
 	}
 
 	// 解码端
