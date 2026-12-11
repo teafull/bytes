@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Go ${{ matrix.go-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go-version: ['1.21', '1.22', '1.23']
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go-version }}
+          # 本仓库当前零依赖（无 go.sum），依赖缓存不可用；将来引入依赖时再打开
+          cache: false
+
+      - name: Check gofmt (non-test source files)
+        # 测试文件的格式修正在另一个 PR 里统一处理（当前 benchmark_test.go 存在遗留格式问题）
+        run: |
+          unformatted=$(gofmt -l . | grep -v '_test\.go$' | grep -v '^demo/' || true)
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted files found:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Build all packages (including demo/)
+        run: go build ./...
+
+      - name: Run tests
+        run: go test ./...
+
+      - name: Run race detector tests
+        run: go test -race ./...
+
+      - name: Check root package coverage (>= 80%)
+        env:
+          MIN_COVERAGE: '80'
+        run: |
+          go test -coverprofile=cover.out .
+          total=$(go tool cover -func=cover.out | awk '/^total:/ {gsub(/%/, "", $3); print $3}')
+          echo "Root package total coverage: ${total}% (threshold: ${MIN_COVERAGE}%)"
+          awk -v total="$total" -v min="$MIN_COVERAGE" 'BEGIN { if (total + 0 < min + 0) exit 1 }' || {
+            echo "ERROR: coverage ${total}% is below threshold ${MIN_COVERAGE}%"
+            exit 1
+          }
+
+      - name: Run benchmarks (smoke check)
+        run: go test -run=^$ -bench=. -benchtime=1x ./...
