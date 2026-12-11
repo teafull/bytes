@@ -16,5 +16,5 @@ const tagKey = tag.Key
 // 库内部使用严格解析（internal/tag），非法标签会在解析阶段返回错误。
 func ParseFieldTags(field reflect.StructField) FieldOptions {
 	options, _ := tag.Parse(field, false)
-	return fieldOptions(options)
+	return options
 }

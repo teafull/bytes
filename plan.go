@@ -7,7 +7,6 @@ import (
 	"sync"
 
 	"github.com/teafull/deku/internal/plan"
-	"github.com/teafull/deku/internal/tag"
 )
 
 // typeInfo 描述一个结构体类型的编解码计划（D11，裁定书 §2 的 plan 层）。
@@ -181,7 +180,7 @@ func buildTypeInfo(t reflect.Type) (*typeInfo, error) {
 
 // newFieldInfo 把 plan 层的字段描述转成根包的字段节点。
 func newFieldInfo(d *plan.Field) *fieldInfo {
-	opts := fieldOptions(d.Opts)
+	opts := d.Opts
 	var flags uint8
 	if opts.Skip {
 		flags |= fSkip
@@ -204,23 +203,6 @@ func newFieldInfo(d *plan.Field) *fieldInfo {
 		hasCustomUnmarshaler: d.CustomUnmarshaler,
 		last:                 d.Last,
 		opts:                 opts,
-	}
-}
-
-// fieldOptions 把 tag 包的选项换算成公开的 FieldOptions。
-//
-// 两个结构体的字段必须逐一对应；给 FieldOptions 加字段时这里要跟着改。
-func fieldOptions(o tag.Options) FieldOptions {
-	return FieldOptions{
-		Endian:    ByteOrder(o.Endian),
-		Bits:      o.Bits,
-		Bytes:     o.Bytes,
-		Condition: o.Condition,
-		Count:     o.Count,
-		Skip:      o.Skip,
-		Default:   o.Default,
-		Pad:       o.Pad,
-		HasEndian: o.HasEndian,
 	}
 }
 

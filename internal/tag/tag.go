@@ -21,7 +21,7 @@ const Key = "deku"
 
 // ByteOrder 表示字节序。
 //
-// 与根包的 bytes.ByteOrder 取值一一对应（plan 层负责转换）。
+// 根包的 deku.ByteOrder 是本类型的别名。
 type ByteOrder int
 
 const (
@@ -29,6 +29,20 @@ const (
 	LittleEndian                  // 小端序
 	NativeEndian                  // 本机字节序
 )
+
+// String 返回字节序的名称。
+func (bo ByteOrder) String() string {
+	switch bo {
+	case BigEndian:
+		return "big"
+	case LittleEndian:
+		return "little"
+	case NativeEndian:
+		return "native"
+	default:
+		return "unknown"
+	}
+}
 
 // NativeIsLittle 报告本机的原生字节序是否是小端（D9：NativeEndian 按运行时判断）。
 var NativeIsLittle = func() bool {
@@ -40,8 +54,7 @@ var NativeIsLittle = func() bool {
 
 // Options 表示一个字段的标签选项。
 //
-// 字段与根包的 bytes.FieldOptions 完全一致：根包在绑定计划时做一次结构体转换，
-// 字段一旦对不上编译期就会报错。
+// 根包的 deku.FieldOptions 是本类型的别名。
 type Options struct {
 	Endian    ByteOrder // 字节序
 	Bits      int       // 位宽

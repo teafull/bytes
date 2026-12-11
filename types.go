@@ -2,15 +2,17 @@ package deku
 
 import (
 	"encoding/binary"
+
+	"github.com/teafull/deku/internal/tag"
 )
 
-// ByteOrder 表示字节序
-type ByteOrder int
+// ByteOrder 表示字节序（internal/tag.ByteOrder 的类型别名）。
+type ByteOrder = tag.ByteOrder
 
 const (
-	BigEndian    ByteOrder = iota // 大端序
-	LittleEndian                  // 小端序
-	NativeEndian                  // 本机字节序
+	BigEndian    ByteOrder = tag.BigEndian    // 大端序
+	LittleEndian ByteOrder = tag.LittleEndian // 小端序
+	NativeEndian ByteOrder = tag.NativeEndian // 本机字节序
 )
 
 // binaryOrder 返回 ByteOrder 对应的 encoding/binary 字节序。
@@ -29,36 +31,10 @@ func binaryOrder(bo ByteOrder) binary.ByteOrder {
 	}
 }
 
-// String 返回字节序的名称。
-func (bo ByteOrder) String() string {
-	switch bo {
-	case BigEndian:
-		return "big"
-	case LittleEndian:
-		return "little"
-	case NativeEndian:
-		return "native"
-	default:
-		return "unknown"
-	}
-}
-
-// FieldOptions 表示字段的选项
+// FieldOptions 表示字段的选项（internal/tag.Options 的类型别名）。
 //
 // Deprecated: 内部已不用，待公开面终稿清单处置，计划 v1.1/④ 移除。
-type FieldOptions struct {
-	Endian    ByteOrder // 字节序
-	Bits      int       // 位宽
-	Bytes     int       // 字节宽度
-	Condition string    // 条件表达式
-	Count     string    // 计数表达式
-	Skip      bool      // 是否跳过
-	Default   string    // 默认值
-	Pad       int       // 填充字节数
-
-	// HasEndian 标记 tag 中是否显式声明了 endian=。
-	HasEndian bool
-}
+type FieldOptions = tag.Options
 
 // BitReader 位读取器接口
 //
