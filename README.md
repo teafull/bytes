@@ -185,6 +185,8 @@ for {
 - 参数：`-benchtime=500ms`（标注"并行"的条目使用 `b.RunParallel`，其余为单核串行基准）
 - 库包语句覆盖率：**93.0%**
 
+> 并行条目（`RunParallel`）受调度与机器负载影响，单次波动可达 ±50%，表中取多轮中位数；串行条目波动通常在 ±10% 内。
+
 复现命令：
 
 ```bash
@@ -213,9 +215,9 @@ go test -run=NONE -bench=. -benchmem -benchtime=500ms .
 | `BenchmarkUnmarshalBitField` | 串行 | 102.0 | 16 | 1 | 位域结构体反序列化 |
 | `BenchmarkUnmarshalDynamicArray` | 串行 | 202.0 | 80 | 3 | 动态切片反序列化 |
 | `BenchmarkRoundtripSmall` | 串行 | 169.1 | 80 | 3 | 小型结构体往返（Marshal + Unmarshal） |
-| `BenchmarkMarshalSmallParallel` | 并行 | 35.51 | 64 | 1 | 多核并发 `Marshal` |
-| `BenchmarkUnmarshalSmallParallel` | 并行 | 18.33 | 0 | 0 | 多核并发 `Unmarshal` |
-| `BenchmarkMarshalAppendSmallParallel` | 并行 | 9.155 | 0 | 0 | 多核并发 `MarshalAppend` |
+| `BenchmarkMarshalSmallParallel` | 并行 | 42.55 | 64 | 1 | 多核并发 `Marshal` |
+| `BenchmarkUnmarshalSmallParallel` | 并行 | 20.55 | 0 | 0 | 多核并发 `Unmarshal` |
+| `BenchmarkMarshalAppendSmallParallel` | 并行 | 14.00 | 0 | 0 | 多核并发 `MarshalAppend` |
 
 ## 从 teafull/bytes 迁移
 
