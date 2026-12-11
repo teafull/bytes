@@ -220,22 +220,16 @@ func Describe(t reflect.Type, custom Custom) (*Struct, error) {
 	}
 
 	// 不支持的字段类型在计划期直接报 ConfigError，避免延迟到运行期。
+	// 对 slice/array 递归校验元素类型，直到叶子类型。
 	for _, f := range s.Fields {
 		if f.Opts.Skip || f.CustomMarshaler || f.CustomUnmarshaler {
 			continue
 		}
-		if !isSupportedFieldKind(f.Type.Kind()) {
-			if f.Type.Kind() == reflect.Ptr {
-				return nil, &Error{
-					Type:  t,
-					Field: f.Name,
-					Msg:   "pointer field is not supported in v1 (指针字段 v1 不支持); optional pointer fields *T are planned for v1.1",
-				}
-			}
+		if msg := checkSupportedFieldType(f.Type, custom); msg != "" {
 			return nil, &Error{
 				Type:  t,
 				Field: f.Name,
-				Msg:   fmt.Sprintf("unsupported kind: %s", f.Type.Kind()),
+				Msg:   msg,
 			}
 		}
 	}
@@ -244,6 +238,24 @@ func Describe(t reflect.Type, custom Custom) (*Struct, error) {
 	s.CustomMarshaler = implements(t, custom.Marshaler)
 	s.CustomUnmarshaler = implements(t, custom.Unmarshaler)
 	return s, nil
+}
+
+// checkSupportedFieldType 递归校验字段类型及其切片/数组元素类型是否在 v1 支持集合内。
+// 返回空字符串表示合法，否则返回错误消息。
+func checkSupportedFieldType(ft reflect.Type, custom Custom) string {
+	for ft.Kind() == reflect.Slice || ft.Kind() == reflect.Array {
+		ft = ft.Elem()
+		if implements(ft, custom.Marshaler) || implements(ft, custom.Unmarshaler) {
+			return ""
+		}
+	}
+	if !isSupportedFieldKind(ft.Kind()) {
+		if ft.Kind() == reflect.Ptr {
+			return "pointer field is not supported in v1 (指针字段 v1 不支持); optional pointer fields *T are planned for v1.1"
+		}
+		return fmt.Sprintf("unsupported kind: %s", ft.Kind())
+	}
+	return ""
 }
 
 // isSupportedFieldKind 报告字段的 reflect.Kind 是否在 v1 支持的内置类型集合内。

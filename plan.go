@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/teafull/deku/internal/plan"
+	"github.com/teafull/deku/internal/tag"
 )
 
 // typeInfo 描述一个结构体类型的编解码计划（D11，裁定书 §2 的 plan 层）。
@@ -82,7 +83,7 @@ type fieldInfo struct {
 	elemFixed   bool
 	elemStatic  bool
 
-	opts FieldOptions
+	opts tag.Options
 }
 
 // cacheEntry 是缓存中的条目，解析失败时 err 也会被缓存，避免重复解析。

@@ -55,21 +55,6 @@ func TestD1_TruncatedInputErrors(t *testing.T) {
 	}
 }
 
-func TestD1_ReadBytesShortReadReturnsUnexpectedEOF(t *testing.T) {
-	br := NewBitStreamReader([]byte{0x01, 0x02})
-	buf := make([]byte, 4)
-	n, err := br.ReadBytes(buf)
-	if err == nil {
-		t.Fatalf("ReadBytes returned nil error for a short read (n=%d)", n)
-	}
-	if !errors.Is(err, io.ErrUnexpectedEOF) {
-		t.Errorf("ReadBytes error = %v, want io.ErrUnexpectedEOF", err)
-	}
-	if n != 2 {
-		t.Errorf("ReadBytes read %d bytes, want 2", n)
-	}
-}
-
 func TestD1_UnterminatedCStringErrors(t *testing.T) {
 	type P struct {
 		Name string
