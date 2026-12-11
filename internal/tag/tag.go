@@ -177,7 +177,7 @@ func Parse(field reflect.StructField, customType bool) (Options, error) {
 				return options, fmt.Errorf("deku tag %q: default requires a value", tag)
 			}
 			// default= 语义本轮不实现（裁定书 C2），显式报错而不是留一个半成品。
-			return options, fmt.Errorf("deku tag %q: default= is not supported yet", tag)
+			return options, fmt.Errorf("deku tag %q: default= is not supported", tag)
 		case "pad":
 			if !hasValue {
 				return options, fmt.Errorf("deku tag %q: pad requires a value", tag)
